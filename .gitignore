@@ -1,0 +1,12 @@
+.DS_Store
+.idea/
+.vscode/
+./config/config.go-e
+logs/
+
+.claude/
+CLAUDE.md
+AGENTS.md
+
+tmp/
+.auto_coding/
