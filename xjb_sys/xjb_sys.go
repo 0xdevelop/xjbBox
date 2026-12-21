@@ -2,10 +2,11 @@
 package xjb_sys
 
 import (
-	"github.com/tidwall/gjson"
 	"os/exec"
 	"runtime"
 	"strings"
+
+	"github.com/tidwall/gjson"
 )
 
 type XJBHardInfo struct {
@@ -18,8 +19,8 @@ type XJBHardInfo struct {
 // XJBGetHardInfo 获取自定义唯一硬件号
 func XJBGetHardInfo() *XJBHardInfo {
 	aHardInfo := &XJBHardInfo{
-		CPUNumber:       XJBGetDiskNo(),
-		DiskNumber:      XJBGetCPUNo(),
+		CPUNumber:       XJBGetCPUNo(),
+		DiskNumber:      XJBGetDiskNo(),
 		BaseBoardNumber: XJBGetBaseBoardNo(),
 		BiosNumber:      XJBGetBiosNo(),
 	}
@@ -86,18 +87,10 @@ func XJBGetDiskNo() (disk_seria_number string) {
 	diskNo := ""
 	if runtime.GOOS == "darwin" {
 		diskNo = XJBGetDiskNoWithMac()
+	} else if runtime.GOOS == "linux" {
+		diskNo = linuxCommandFirstLine("lsblk", "-ndo", "SERIAL")
 	} else if runtime.GOOS == "windows" {
-		cmd := exec.Command("wmic", "diskdrive", "get", "serialnumber")
-		nob, err := cmd.CombinedOutput()
-		if err != nil {
-			return
-		}
-		diskNo = string(nob)
-		diskNo = strings.ReplaceAll(diskNo, "\n", "")
-		diskNo = strings.ReplaceAll(diskNo, "\r", "")
-		diskNo = strings.ReplaceAll(diskNo, " ", "")
-		diskNo = strings.ReplaceAll(diskNo, "SerialNumber", "")
-		diskNo = strings.ReplaceAll(diskNo, ".", "")
+		diskNo = windowsSerial("Win32_DiskDrive", "SerialNumber")
 	}
 
 	return diskNo
@@ -108,19 +101,10 @@ func XJBGetCPUNo() (cpu_id string) {
 
 	if runtime.GOOS == "darwin" {
 		cpuid = XJBGetDeviceSNFromMacOS()
+	} else if runtime.GOOS == "linux" {
+		cpuid = linuxCommandFirstLine("cat", "/etc/machine-id")
 	} else if runtime.GOOS == "windows" {
-		cmd := exec.Command("wmic", "cpu", "get", "processorid")
-
-		b, err := cmd.CombinedOutput()
-
-		if err != nil {
-			return
-		}
-		cpuid = string(b)
-		cpuid = cpuid[12 : len(cpuid)-2]
-		cpuid = strings.ReplaceAll(cpuid, " ", "")
-		cpuid = strings.ReplaceAll(cpuid, "\n", "")
-		cpuid = strings.ReplaceAll(cpuid, "\r", "")
+		cpuid = windowsSerial("Win32_Processor", "ProcessorId")
 	}
 
 	return cpuid
@@ -131,17 +115,10 @@ func XJBGetBaseBoardNo() (baseboard_id string) {
 
 	if runtime.GOOS == "darwin" {
 		boardNo = XJBGetProvisioningHardUUIDFromMacOS()
+	} else if runtime.GOOS == "linux" {
+		boardNo = linuxCommandFirstLine("dmidecode", "-s", "baseboard-serial-number")
 	} else if runtime.GOOS == "windows" {
-		cmd := exec.Command("wmic", "baseboard", "get", "serialnumber")
-		nob, err := cmd.CombinedOutput()
-		if err != nil {
-			return
-		}
-		boardNo = string(nob)
-		boardNo = strings.ReplaceAll(boardNo, "\n", "")
-		boardNo = strings.ReplaceAll(boardNo, "\r", "")
-		boardNo = strings.ReplaceAll(boardNo, " ", "")
-		boardNo = strings.ReplaceAll(boardNo, "SerialNumber", "")
+		boardNo = windowsSerial("Win32_BaseBoard", "SerialNumber")
 	}
 	return boardNo
 }
@@ -151,17 +128,25 @@ func XJBGetBiosNo() (bios_no string) {
 	var biosNo = ""
 	if runtime.GOOS == "darwin" {
 		biosNo = XJBGetHardUUIDFromMacOS()
+	} else if runtime.GOOS == "linux" {
+		biosNo = linuxCommandFirstLine("dmidecode", "-s", "system-uuid")
 	} else if runtime.GOOS == "windows" {
-		cmd := exec.Command("wmic", "bios", "get", "serialnumber")
-		nob, err := cmd.CombinedOutput()
-		if err != nil {
-			return
-		}
-		biosNo = string(nob)
-		biosNo = strings.ReplaceAll(biosNo, "\n", "")
-		biosNo = strings.ReplaceAll(biosNo, "\r", "")
-		biosNo = strings.ReplaceAll(biosNo, " ", "")
-		biosNo = strings.ReplaceAll(biosNo, "SerialNumber", "")
+		biosNo = windowsSerial("Win32_BIOS", "SerialNumber")
 	}
 	return biosNo
+}
+
+// linuxCommandFirstLine 跑一条系统命令，返回第一条非空输出。命令不存在或没有输出时返回空字符串。
+func linuxCommandFirstLine(name string, args ...string) string {
+	out, err := exec.Command(name, args...).Output()
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			return line
+		}
+	}
+	return ""
 }

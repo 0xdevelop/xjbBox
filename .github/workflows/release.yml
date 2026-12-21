@@ -109,11 +109,29 @@ jobs:
 
       - name: Remove Old Release
         run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/${APP_OLD_VERSION}" >/dev/null; then
-            gh release delete ${{ env.APP_OLD_VERSION }} -y
-            git push origin --delete ${{ env.APP_OLD_VERSION }}
+          tag="${APP_OLD_VERSION}"
+          found=0
+          if inventory=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[].tag_name'); then
+            while IFS= read -r line; do
+              if [[ "$line" == "$tag" ]]; then found=1; fi
+            done <<< "$inventory"
           else
-            echo "tag ${APP_OLD_VERSION} 不存在，跳过"
+            exit $?
+          fi
+          if [[ $found == 1 ]]; then
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes || exit $?
+          else
+            echo "[release-cleanup] release ${tag} absent; no-op"
+          fi
+          if git ls-remote --exit-code --refs --tags origin "refs/tags/${tag}" >/dev/null; then
+            git push origin --delete "$tag"
+          else
+            rc=$?
+            if [[ $rc == 2 ]]; then
+              echo "[release-cleanup] remote ${tag} absent; no-op"
+            else
+              exit "$rc"
+            fi
           fi
         env:
           GH_TOKEN: ${{ github.token }}
