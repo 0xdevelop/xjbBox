@@ -5,7 +5,7 @@ package config
 
 const (
 	ProjectName        = "xjbBox"
-	ProjectVersion     = "v0.1.124"
+	ProjectVersion     = "v0.1.125"
 	ProjectDescription = "[Golang]日常开发工具箱"
 )
 
