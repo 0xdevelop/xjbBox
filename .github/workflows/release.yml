@@ -21,10 +21,10 @@ jobs:
 
     steps:
       - name: CheckOut
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version: '>=1.27.3'
 
@@ -40,7 +40,7 @@ jobs:
       UPLOAD_URL: ${{ steps.stepCreateRelease.outputs.upload_url }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Get latest tag
         run: |
@@ -48,7 +48,7 @@ jobs:
 
       - name: Bump version and push tag
         id: tag-version
-        uses: mathieudutour/github-tag-action@v6.2
+        uses: mathieudutour/github-tag-action@v7
         with:
           tag_prefix: ""
           custom_tag: ${{ env.LATEST_TAG }}
@@ -56,7 +56,7 @@ jobs:
 
       - name: Step GitHub release
         id: stepCreateRelease
-        uses: ncipollo/release-action@v1
+        uses: ncipollo/release-action@v1.21.0
         with:
           skipIfReleaseExists: 'true'
           tag: ${{ env.LATEST_TAG }}
@@ -67,7 +67,7 @@ jobs:
     needs: Release
     steps:
       - name: CheckOut
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set APP_VERSION env
         run: |
@@ -108,7 +108,11 @@ jobs:
 
       - name: Remove Old Release
         run: |
-          gh release delete ${{ env.APP_OLD_VERSION }} -y
-          git push origin --delete ${{ env.APP_OLD_VERSION }}
+          if git ls-remote --exit-code --tags origin "refs/tags/${APP_OLD_VERSION}" >/dev/null; then
+            gh release delete ${{ env.APP_OLD_VERSION }} -y
+            git push origin --delete ${{ env.APP_OLD_VERSION }}
+          else
+            echo "tag ${APP_OLD_VERSION} 不存在，跳过"
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
