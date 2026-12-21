@@ -3,7 +3,7 @@
 package xjb_sys
 
 /*
-#cgo LDFLAGS: -lole32 -loleaut32
+#cgo LDFLAGS: -lole32 -loleaut32 -lwbemuuid
 
 #include <stdlib.h>
 #define COBJMACROS
