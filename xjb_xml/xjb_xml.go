@@ -1,3 +1,4 @@
+// Package xjb_xml 按键读取 XML 的值。
 package xjb_xml
 
 import (

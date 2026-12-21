@@ -1,3 +1,4 @@
+// Package xjb_coding 统计项目的 Go 代码行数。
 package xjb_coding
 
 import (

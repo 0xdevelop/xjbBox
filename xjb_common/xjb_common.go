@@ -1,3 +1,4 @@
+// Package xjb_common 提供可执行文件和源码文件的运行目录。
 package xjb_common
 
 import (

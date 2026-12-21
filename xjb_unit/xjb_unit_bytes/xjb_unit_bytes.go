@@ -1,3 +1,4 @@
+// Package xjb_unit_bytes 定义 byte 单位。
 package xjb_unit_bytes
 
 import (

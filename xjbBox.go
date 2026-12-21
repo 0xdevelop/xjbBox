@@ -1,3 +1,4 @@
+// Package xjbBox 是工具库入口，提供运行模式和初始化。
 package xjbBox
 
 import (

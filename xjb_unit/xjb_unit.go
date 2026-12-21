@@ -1,3 +1,4 @@
+// Package xjb_unit 提供 bit 与 byte 的单位换算。
 package xjb_unit
 
 import (

@@ -1,3 +1,4 @@
+// Package xjb_orm_config 定义 ORM 共用的时区配置。
 package xjb_orm_config
 
 import "fmt"

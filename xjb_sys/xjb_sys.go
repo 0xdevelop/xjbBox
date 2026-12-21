@@ -1,3 +1,4 @@
+// Package xjb_sys 读取本机硬件信息，含 CPU、主板、硬盘和 BIOS 序列号。
 package xjb_sys
 
 import (

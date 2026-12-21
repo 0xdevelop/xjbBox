@@ -1,3 +1,4 @@
+// Package xjb_ssh_simple 是 xjb_ssh 的调用示例。
 package xjb_ssh_simple
 
 import (

@@ -3,7 +3,7 @@
 package ltc_scrypt
 
 /*
-#cgo darwin,amd64 CFLAGS: -I${SRCDIR}/../libs/gtgo/darwin
-#cgo darwin,amd64 LDFLAGS: ${SRCDIR}/../libs/gtgo/darwin/libgtgo.a
+#cgo darwin,amd64 CFLAGS: -I${SRCDIR}/../libs/xjb/darwin
+#cgo darwin,amd64 LDFLAGS: ${SRCDIR}/../libs/xjb/darwin/libxjb.a
 */
 import "C"

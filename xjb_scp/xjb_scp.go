@@ -1,3 +1,4 @@
+// Package xjb_scp 提供 SCP 文件下载。
 package xjb_scp
 
 import (

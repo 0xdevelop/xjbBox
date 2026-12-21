@@ -1,3 +1,4 @@
+// Package xjb_struct 提供结构体到 map 的转换。
 package xjb_struct
 
 import "reflect"

@@ -1,3 +1,4 @@
+// Package xjb_hashrate 提供算力单位换算和格式化。
 package xjb_hashrate
 
 import (

@@ -2,11 +2,10 @@
 
 - [1. 使用说明](#1-使用说明)
     - [1.1. 测试](#11-测试)
-- [2. 使用](#2-使用)
-    - [2.1. 静态库版本](#21-静态库版本)
-    - [2.2. 动态库版本（停止维护）](#22-动态库版本停止维护)
-    - [2.3. macOS 编译 Linux](#23-macos-编译-linux)
-    - [2.4. 数据库](#24-数据库)
+- [2. 使用 (静态库版本)](#2-使用-静态库版本)
+    - [2.1. 引入 `go mod`](#21-引入-go-mod)
+    - [2.2. macOS 编译 Linux](#22-macos-编译-linux)
+    - [2.3. 数据库](#23-数据库)
 - [3. 更新记录](#3-更新记录)
 - [4. 必要支持](#4-必要支持)
 - [5. 功能](#5-功能)
@@ -26,23 +25,16 @@
 go test ./...
 ```
 
-# 2. 使用
+# 2. 使用 (静态库版本)
 
-## 2.1. 静态库版本
+## 2.1. 引入 `go mod`
 
 ```bash
 go get -u github.com/0xdevelop/xjbBox@latest
 ```
 
-## 2.2. 动态库版本（停止维护）
 
-旧版安装命令，在 Go 项目根目录执行：
-
-```bash
-wget --no-check-certificate https://raw.githubusercontent.com/george012/gtbox/master/install_gtbox.sh && chmod a+x ./install_gtbox.sh && ./install_gtbox.sh
-```
-
-## 2.3. macOS 编译 Linux
+## 2.2. macOS 编译 Linux
 
 ```bash
 brew install filosottile/musl-cross/musl-cross
@@ -55,7 +47,7 @@ export MUSL_CROSS_ROOT=$(brew --prefix musl-cross)
 export PATH=$MUSL_CROSS_ROOT/bin:$PATH
 ```
 
-## 2.4. 数据库
+## 2.3. 数据库
 
 <!-- 驱动归属：2026-11-03 用户原话“gtbox里面要有统一支持的驱动的这个是要定死的”。 -->
 

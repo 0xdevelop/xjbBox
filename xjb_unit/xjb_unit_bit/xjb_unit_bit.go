@@ -1,3 +1,4 @@
+// Package xjb_unit_bit 定义 bit 单位。
 package xjb_unit_bit
 
 import (

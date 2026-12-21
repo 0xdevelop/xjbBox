@@ -1,3 +1,4 @@
+// Package ltc_scrypt 提供 scrypt 哈希。
 package ltc_scrypt
 
 /*

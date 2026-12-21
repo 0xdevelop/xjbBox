@@ -8,14 +8,14 @@ package xjb_encryption
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h> // 添加这一行
-extern int GT_encryptionStr(const char *inputStr,char *outputStr,const char *keyString);
-extern int GT_decryptionStr(const char *inputStr, char *outputStr, const char *keyString);
-extern int gt_dec(const char *inputStr, char **outputStr, const char *keyString);
-extern int gt_enc(const char *inputStr, char **outputStr, const char *keyString);
-extern const char* GT_getVerison();
+extern int XJB_encryptionStr(const char *inputStr,char *outputStr,const char *keyString);
+extern int XJB_decryptionStr(const char *inputStr, char *outputStr, const char *keyString);
+extern int xjb_dec(const char *inputStr, char **outputStr, const char *keyString);
+extern int xjb_enc(const char *inputStr, char **outputStr, const char *keyString);
+extern const char* XJB_getVerison();
 extern int fatal_enc(const char *inputStr, char **outputStr, char *keyString);
 extern int fatal_dec(const char *inputStr, char **outputStr, char *keyString);
-extern char* GT_MD5(char *inputStr);
+extern char* XJB_MD5(char *inputStr);
 */
 import "C"
 
@@ -33,7 +33,7 @@ func GetEncryptionLibVersion() (version string) {
 	mutex.Lock()         // 在函数开始处加锁
 	defer mutex.Unlock() // 确保函数退出时解锁
 
-	return C.GoString(C.GT_getVerison())
+	return C.GoString(C.XJB_getVerison())
 }
 
 func XJBMd5(srcString string) string {
@@ -44,7 +44,7 @@ func XJBMd5(srcString string) string {
 	defer C.free(unsafe.Pointer(srcCasting))
 
 	var md5Str *C.char
-	md5Str = C.GT_MD5(srcCasting)
+	md5Str = C.XJB_MD5(srcCasting)
 	defer C.free(unsafe.Pointer(md5Str))
 
 	return C.GoString(md5Str)
@@ -81,7 +81,7 @@ func XJBEncryptionGo(srcString string, keyString string) (resultStr string) {
 	defer C.free(unsafe.Pointer(CStr))
 
 	C.memset(unsafe.Pointer(CStr), 0, resultMemSize+8+2)
-	C.GT_encryptionStr(srcCasting, CStr, cKeyString)
+	C.XJB_encryptionStr(srcCasting, CStr, cKeyString)
 
 	return C.GoString(CStr)
 }
@@ -107,7 +107,7 @@ func XJBDecryptionGo(srcString string, keyString string) (resultStr string) {
 	defer C.free(unsafe.Pointer(CStr))
 
 	C.memset(unsafe.Pointer(CStr), 0, resultMemSize)
-	C.GT_decryptionStr(srcCasting, CStr, cKeyString)
+	C.XJB_decryptionStr(srcCasting, CStr, cKeyString)
 
 	return C.GoString(CStr)
 }
@@ -133,7 +133,7 @@ func XJBEncryptionGoReturnStringLength(srcString string, keyString string) (resu
 	defer C.free(unsafe.Pointer(CStr))
 
 	C.memset(unsafe.Pointer(CStr), 0, resultMemSize+8+2)
-	CStrLength := int(C.GT_encryptionStr(srcCasting, CStr, cKeyString))
+	CStrLength := int(C.XJB_encryptionStr(srcCasting, CStr, cKeyString))
 
 	return C.GoString(CStr), CStrLength
 }
@@ -158,7 +158,7 @@ func XJBDecryptionGoWithLength(srcString string, keyString string, stringLength 
 	defer C.free(unsafe.Pointer(CStr))
 
 	C.memset(unsafe.Pointer(CStr), 0, C.size_t(stringLength))
-	C.GT_decryptionStr(srcCasting, CStr, cKeyString)
+	C.XJB_decryptionStr(srcCasting, CStr, cKeyString)
 
 	return C.GoString(CStr)
 }
@@ -220,7 +220,7 @@ func XJBEncPlus(srcString string, keyString string) (resultStr string) {
 	defer C.free(unsafe.Pointer(cKeyString))
 
 	var output *C.char
-	length := int(C.gt_enc(srcCasting, &output, cKeyString))
+	length := int(C.xjb_enc(srcCasting, &output, cKeyString))
 
 	if length <= 0 {
 		return "" // 或者处理错误
@@ -243,7 +243,7 @@ func XJBDecPlus(srcString string, keyString string) (resultStr string) {
 	defer C.free(unsafe.Pointer(cKeyString))
 
 	var output *C.char
-	length := int(C.gt_dec(srcCasting, &output, cKeyString))
+	length := int(C.xjb_dec(srcCasting, &output, cKeyString))
 
 	if length <= 0 {
 		return "" // 或者处理错误
