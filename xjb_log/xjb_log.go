@@ -58,7 +58,7 @@ type XJBLogSaveType int
 
 const (
 	XJBLogSaveTypeDays XJBLogSaveType = iota //按日分片
-	XJBLogSaveHours                         //按小时分片
+	XJBLogSaveHours                          //按小时分片
 )
 
 func (aFlag XJBLogSaveType) String() string {

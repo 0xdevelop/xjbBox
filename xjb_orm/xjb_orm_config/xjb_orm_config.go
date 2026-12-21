@@ -6,7 +6,7 @@ type XJBORMTimeZone int64
 
 const (
 	XJBORMTimeZoneUTC      XJBORMTimeZone = iota // UTC TimeZone 默认值
-	XJBORMTimeZoneShangHai                      // ShangHai TimeZone
+	XJBORMTimeZoneShangHai                       // ShangHai TimeZone
 )
 
 func (timeZone XJBORMTimeZone) String() string {

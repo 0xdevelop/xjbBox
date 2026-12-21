@@ -41,12 +41,12 @@ var (
 // 假设，不是公用层应承诺的契约。Region 仅 S3 签名需要，由 S3 实现自行校验。
 type XJBCloudStoreConfig struct {
 	Provider        XJBCloudStoreProvider // 后端类型
-	Endpoint        string               // 服务端点：S3 可为自定义端点(MinIO/S3兼容)，OSS 为地域端点
-	Region          string               // S3 地域，签名需要；OSS 忽略
-	AccessKeyID     string               // 访问密钥 ID
-	AccessKeySecret string               // 访问密钥 Secret
-	Bucket          string               // 桶名
-	UsePathStyle    bool                 // S3 path-style 寻址：对接 MinIO/自定义端点时置 true；OSS 忽略
+	Endpoint        string                // 服务端点：S3 可为自定义端点(MinIO/S3兼容)，OSS 为地域端点
+	Region          string                // S3 地域，签名需要；OSS 忽略
+	AccessKeyID     string                // 访问密钥 ID
+	AccessKeySecret string                // 访问密钥 Secret
+	Bucket          string                // 桶名
+	UsePathStyle    bool                  // S3 path-style 寻址：对接 MinIO/自定义端点时置 true；OSS 忽略
 }
 
 // Validate 校验后端无关的必填连接信息。Region 等 provider 专属字段由对应实现校验。

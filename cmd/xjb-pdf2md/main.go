@@ -17,14 +17,14 @@ import (
 // strings so the rule set can live in a JSON file outside the SDK. The CLI is
 // the only consumer; the SDK itself never reads configuration files.
 type configFile struct {
-	TopHeadings           []string                         `json:"top_headings"`
-	SubHeadings           []string                         `json:"sub_headings"`
-	SectionHeadingPattern string                           `json:"section_heading_pattern"`
-	CodeBlockMarkers      []string                         `json:"code_block_markers"`
+	TopHeadings           []string                       `json:"top_headings"`
+	SubHeadings           []string                       `json:"sub_headings"`
+	SectionHeadingPattern string                         `json:"section_heading_pattern"`
+	CodeBlockMarkers      []string                       `json:"code_block_markers"`
 	LineJoinRules         []xjb_pdf.MarkdownLineJoinRule `json:"line_join_rules"`
 	Injections            []xjb_pdf.MarkdownInjection    `json:"injections"`
-	QAEnabled             bool                             `json:"qa_enabled"`
-	SuspiciousLinePattern string                           `json:"suspicious_line_pattern"`
+	QAEnabled             bool                           `json:"qa_enabled"`
+	SuspiciousLinePattern string                         `json:"suspicious_line_pattern"`
 }
 
 type extractor func(ctx context.Context, path string) (string, error)
