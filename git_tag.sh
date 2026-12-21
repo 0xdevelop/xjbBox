@@ -110,23 +110,21 @@ function git_handle_ready() {
 function git_handle_push() {
     local current_version_no=${CURRENT_VERSION//v/}
     local next_version_no=${NEXT_VERSION//v/}
-    local pre_del_version_no=$(get_pre_del_version_no "$current_version_no")
-    echo "Pre Del Version With v"${pre_del_version_no}
+    local branch_ref
+    branch_ref=$(git symbolic-ref --quiet HEAD) || { echo '[git_tag] 请在发布分支上运行。' >&2; return 1; }
+    echo "Pre Del Version With v"${current_version_no}
 
     git add . \
     && git commit -m "Release v${next_version_no}_$(date -u +"%Y-%m-%d_%H:%M:%S")"_"UTC" \
     && git tag v${next_version_no} \
     && git tag -f latest v${next_version_no}
 
+    # 一次原子推送分支、版本 tag 和 latest。远端没有 latest 时用强制更新引用，不先删除。
     for remote in $(git remote)
     do
         echo "Pushing to ${remote}..."
-        git push --delete ${remote} latest \
-        && git push ${remote} \
-        && git push ${remote} v${next_version_no} \
-        && git push ${remote} latest
+        git push --atomic ${remote} ${branch_ref} v${next_version_no} +refs/tags/latest:refs/tags/latest
     done
-    git tag -d v${pre_del_version_no}
 }
 
 handle_input(){
