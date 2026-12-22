@@ -12,8 +12,9 @@
 name: CodeQL
 
 on:
-  schedule:
-    - cron: '31 18 * * 2'
+  push:
+    tags:
+      - 'v*'
 
 jobs:
   analyze:
