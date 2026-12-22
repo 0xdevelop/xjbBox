@@ -6,7 +6,8 @@ package xjb_ssh
 import (
 	"fmt"
 	"golang.org/x/crypto/ssh"
-	"net"
+	"golang.org/x/crypto/ssh/knownhosts"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +38,7 @@ type SSHController struct {
 	Port        int64
 	User        string
 	Pwd         string       //如果login_type为证书登录pwd为私钥字符串
+	HostKey     string       // known_hosts 格式的主机公钥，必填
 	LoginType   SSHLoginType `json:"login_type"`
 	Client      *ssh.Client
 	Session     *ssh.Session
@@ -51,6 +53,7 @@ type CLIConnectInfo struct {
 	Port      int64        `json:"port"`
 	User      string       `json:"user"`
 	Pwd       string       `json:"pwd"`
+	HostKey   string       `json:"host_key"`
 	LoginType SSHLoginType `json:"login_type"`
 }
 
@@ -95,7 +98,24 @@ func (c *SSHController) Connect() (*SSHController, error) {
 		config.Auth = []ssh.AuthMethod{ssh.Password(c.Pwd)}
 	}
 
-	config.HostKeyCallback = func(hostname string, remote net.Addr, key ssh.PublicKey) error { return nil }
+	if c.HostKey == "" {
+		return c, fmt.Errorf("xjb_ssh: 缺少主机公钥，拒绝连接")
+	}
+	hostKeyFile, hkErr := os.CreateTemp("", "xjb_ssh_hostkey_*")
+	if hkErr != nil {
+		return c, hkErr
+	}
+	defer os.Remove(hostKeyFile.Name())
+	if _, hkErr = hostKeyFile.WriteString(c.HostKey + "\n"); hkErr != nil {
+		hostKeyFile.Close()
+		return c, hkErr
+	}
+	hostKeyFile.Close()
+	hostKeyCallback, hkErr := knownhosts.New(hostKeyFile.Name())
+	if hkErr != nil {
+		return c, hkErr
+	}
+	config.HostKeyCallback = hostKeyCallback
 	client, err := ssh.Dial("tcp", fmt.Sprintf("%s:%s", c.Address, strconv.FormatInt(c.Port, 10)), config)
 	if nil != err {
 		return c, err
@@ -133,6 +153,7 @@ func XJBSSHClientRun(cliInfo *CLIConnectInfo, cmds []string, endFunc func(result
 		Port:        cliInfo.Port,
 		User:        cliInfo.User,
 		Pwd:         cliInfo.Pwd,
+		HostKey:     cliInfo.HostKey,
 		LoginType:   cliInfo.LoginType,
 		RunCmdLock:  &sync.RWMutex{},
 		ConnectLock: &sync.RWMutex{},
