@@ -1,6 +1,6 @@
 // Package xjb_ssh_simple 是 xjb_ssh 的调用示例。
 //
-// 运行前把示例里的 <待替换公钥> 换成已核验的主机公钥，未替换时只提示、不连接。
+// 运行前把每个地址的 HostKey 整行换成已核验的 known_hosts 记录，仍含 <待替换公钥> 时只提示、不连接。
 //
 // HostKey 必填（JSON 字段 host_key），内容是已核验的 known_hosts 整行，不是文件路径，也不能省略行首主机。
 // 行首主机须与 Address 一致，非 22 端口写成 [主机]:端口：
@@ -23,13 +23,11 @@ import (
 	"github.com/0xdevelop/xjbBox/xjb_ssh"
 )
 
-const xjbSSHSimpleHostKeyTodo = "<待替换公钥>"
-
 // xjbSSHSimpleHostKeyReady 检查 HostKey 是否已替换，未替换时提示并返回 false。
 func xjbSSHSimpleHostKeyReady(infos ...*xjb_ssh.CLIConnectInfo) bool {
 	ready := true
 	for _, info := range infos {
-		if strings.Contains(info.HostKey, xjbSSHSimpleHostKeyTodo) {
+		if strings.Contains(info.HostKey, "<待替换公钥>") {
 			fmt.Printf("\n请先把 %s 的 HostKey 换成已核验的 known_hosts 记录: %s", info.Address, info.HostKey)
 			ready = false
 		}
@@ -50,7 +48,7 @@ func SimpleAddressOfOne() {
 		Port:      22,
 		User:      "root",
 		Pwd:       "root",
-		HostKey:   "192.168.1.101 ecdsa-sha2-nistp256 " + xjbSSHSimpleHostKeyTodo,
+		HostKey:   "192.168.1.101 ecdsa-sha2-nistp256 <待替换公钥>",
 		LoginType: xjb_ssh.SSHLoginTypePWD,
 	}
 	if !xjbSSHSimpleHostKeyReady(connectInfo) {
@@ -80,7 +78,7 @@ func SimpleAddressOfDual() {
 		Port:    22,
 		User:    "root",
 		Pwd:     "root",
-		HostKey: "192.168.1.101 ecdsa-sha2-nistp256 " + xjbSSHSimpleHostKeyTodo,
+		HostKey: "192.168.1.101 ecdsa-sha2-nistp256 <待替换公钥>",
 	})
 
 	address = append(address, &xjb_ssh.CLIConnectInfo{
@@ -88,7 +86,7 @@ func SimpleAddressOfDual() {
 		Port:    22,
 		User:    "root",
 		Pwd:     "root",
-		HostKey: "192.168.1.102 ecdsa-sha2-nistp256 " + xjbSSHSimpleHostKeyTodo,
+		HostKey: "192.168.1.102 ecdsa-sha2-nistp256 <待替换公钥>",
 	})
 
 	address = append(address, &xjb_ssh.CLIConnectInfo{
@@ -96,7 +94,7 @@ func SimpleAddressOfDual() {
 		Port:    22,
 		User:    "root",
 		Pwd:     "root",
-		HostKey: "192.168.1.103 ecdsa-sha2-nistp256 " + xjbSSHSimpleHostKeyTodo,
+		HostKey: "192.168.1.103 ecdsa-sha2-nistp256 <待替换公钥>",
 	})
 
 	if !xjbSSHSimpleHostKeyReady(address...) {
