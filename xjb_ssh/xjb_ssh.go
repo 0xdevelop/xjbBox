@@ -4,6 +4,7 @@ Package xjb_ssh SSH工具库
 package xjb_ssh
 
 import (
+	"errors"
 	"fmt"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -200,17 +201,23 @@ func XJBSSHClientRun(cliInfo *CLIConnectInfo, cmds []string, endFunc func(result
 
 }
 
-// XJBSSHClientRunDualAddress 对多个地址多个命令并发执行并返回 使用
+// XJBSSHClientRunDualAddress 对多个地址多个命令并发执行并返回 使用。
+// results 与 cliInfos 下标一一对应，连接失败的位置为 nil。
+// err 汇总各失败地址的下标、地址和原因，可用 errors.As 取原错误；全部连接成功时为 nil。
 func XJBSSHClientRunDualAddress(cliInfos []*CLIConnectInfo, cmds []string, endFunc func(results []*SSHResultInfo, err error)) {
 
 	var aResultInfo []*SSHResultInfo
+	var aErrs []error
 
-	for _, aCliInfo := range cliInfos {
+	for i, aCliInfo := range cliInfos {
 		XJBSSHClientRun(aCliInfo, cmds, func(result *SSHResultInfo, err error) {
 			aResultInfo = append(aResultInfo, result)
+			if err != nil {
+				aErrs = append(aErrs, fmt.Errorf("xjb_ssh: [%d] %s:%d 连接失败: %w", i, aCliInfo.Address, aCliInfo.Port, err))
+			}
 		})
 
 	}
 
-	endFunc(aResultInfo, nil)
+	endFunc(aResultInfo, errors.Join(aErrs...))
 }
