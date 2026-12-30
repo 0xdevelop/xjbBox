@@ -1,4 +1,4 @@
-package xjb_api_common
+package xjb_api_http
 
 import "net/http"
 

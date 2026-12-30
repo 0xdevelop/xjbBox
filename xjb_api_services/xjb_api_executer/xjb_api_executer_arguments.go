@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config"
-	"github.com/0xdevelop/xjbBox/xjb_encryption"
 )
 
 func normalizeArguments(arguments interface{}, encryptionKey string) (map[string]interface{}, error) {
@@ -29,7 +28,7 @@ func normalizeArguments(arguments interface{}, encryptionKey string) (map[string
 		)
 	}
 
-	decrypted := xjb_encryption.XJBDec(encrypted, encryptionKey)
+	decrypted := decryptText(encrypted, encryptionKey)
 	var params map[string]interface{}
 	if err := json.Unmarshal([]byte(decrypted), &params); err != nil {
 		return nil, invalidArgumentsError(fmt.Sprintf(

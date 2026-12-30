@@ -11,7 +11,6 @@ import (
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_session"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config/xjb_api_config_grpc"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_executer"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_grpc/xjb_api_grpc_protobuf"
 	"github.com/0xdevelop/xjbBox/xjb_log"
@@ -106,22 +105,11 @@ func newGRPCServer() *grpc.Server {
 	return server
 }
 
-func StartAPIServiceWithGRPC(apiCfgGRPC *xjb_api_config_grpc.XJBAPIConfigGRPC) error {
-	if apiCfgGRPC == nil {
-		return errors.New("gRPC API config is nil")
-	}
+func StartAPIServiceWithGRPC(config *xjb_api_config.XJBAPIConfigGRPC) error {
 	if grpcServer != nil {
-		return errors.New("gRPC API server is already running")
+		return errors.New("gRPC server is already running")
 	}
-	xjb_api_config_grpc.CurrentAPICfgGRPC = apiCfgGRPC
-	if apiCfgGRPC.Port < 1 || apiCfgGRPC.Port > 65535 {
-		return errors.New("gRPC API port must be between 1 and 65535")
-	}
-	if apiCfgGRPC.BindAddress == "" {
-		return errors.New("api_cfg.api_cfg_grpc.bind_address is required")
-	}
-
-	addr := net.JoinHostPort(apiCfgGRPC.BindAddress, strconv.Itoa(apiCfgGRPC.Port))
+	addr := net.JoinHostPort(config.BindAddress, strconv.Itoa(config.Port))
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
@@ -130,7 +118,7 @@ func StartAPIServiceWithGRPC(apiCfgGRPC *xjb_api_config_grpc.XJBAPIConfigGRPC) e
 	server := newGRPCServer()
 	grpcServer = server
 	go func() {
-		xjb_log.LogInfof("gRPC server %s", xjb_api_config.ApiListenServingLine("tcp", apiCfgGRPC.BindAddress, apiCfgGRPC.Port, listener.Addr().String()))
+		xjb_log.LogInfof("gRPC server %s", xjb_api_config.ApiListenServingLine("tcp", config.BindAddress, config.Port, listener.Addr().String()))
 		if serveErr := server.Serve(listener); serveErr != nil &&
 			!errors.Is(serveErr, grpc.ErrServerStopped) {
 			xjb_log.LogErrorf(
@@ -142,10 +130,9 @@ func StartAPIServiceWithGRPC(apiCfgGRPC *xjb_api_config_grpc.XJBAPIConfigGRPC) e
 	return nil
 }
 
-func StopApiServiceWithGRPC() {
+func StopAPIServiceWithGRPC() {
 	server := grpcServer
 	if server == nil {
-		xjb_log.LogInfof("gRPC server is not running")
 		return
 	}
 

@@ -10,39 +10,41 @@ import (
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_model"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_database"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_error_code"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_methods_adapter"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_method"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_user"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_user/xjb_api_user_model"
+	"github.com/0xdevelop/xjbBox/xjb_orm/xjb_orm_error"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 const MethodRegister = "auth.register"
 
-func LoadAPIMethods() {
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:        MethodRegister,
-		Description: "使用邮箱验证码注册账户；user_name 为注册必填主标识",
-		Public:      true,
-		InputSchema: xjb_api_auth_common.InputSchema(
-			map[string]interface{}{
-				"user_name":   xjb_api_auth_common.StringSchema("", 3, 32),
-				"email":       xjb_api_auth_common.StringSchema("email", 3, 320),
-				"password":    xjb_api_auth_common.StringSchema("", 15, 128),
-				"verify_code": xjb_api_auth_common.VerificationCodeSchema(),
-			},
-			"user_name",
-			"email",
-			"password",
-			"verify_code",
-		),
-		Execute: AuthRegister,
-	})
+// APIMethods 返回本域提供的方法。
+func APIMethods() []xjb_api_method.XJBAPIMethod {
+	return []xjb_api_method.XJBAPIMethod{
+		{
+			Name:        MethodRegister,
+			Description: "使用邮箱验证码注册账户",
+			Access:      xjb_api_method.XJBAPIMethodAccessPublic,
+			InputSchema: xjb_api_auth_common.InputSchema(
+				map[string]interface{}{
+					"user_name":   xjb_api_auth_common.StringSchema("", 3, 32),
+					"email":       xjb_api_auth_common.StringSchema("email", 3, 320),
+					"password":    xjb_api_auth_common.StringSchema("", 15, 128),
+					"verify_code": xjb_api_auth_common.VerificationCodeSchema(),
+				},
+				"user_name",
+				"email",
+				"password",
+				"verify_code",
+			),
+			Execute: AuthRegister,
+		}}
 }
 
-func AuthRegister(ctx context.Context, input interface{}) (interface{}, error) {
-	params, ok := xjb_api_auth_common.InputObject(input)
-	if !ok || !xjb_api_auth_common.HasOnlyKeys(params, "user_name", "email", "password", "verify_code") {
+func AuthRegister(ctx context.Context, params map[string]interface{}) (interface{}, error) {
+	if !xjb_api_auth_common.HasOnlyKeys(params, "user_name", "email", "password", "verify_code") {
 		return nil, xjb_api_error_code.ErrInvalidArguments
 	}
 	userNameValue, userNameOK := xjb_api_auth_common.RequiredString(params, "user_name")
@@ -121,7 +123,7 @@ func registerWithEmailCode(ctx context.Context, userName string, email string, p
 			return err
 		})
 		if createErr != nil {
-			if !xjb_api_database.IsDuplicateKeyError(createErr) {
+			if !xjb_orm_error.IsDuplicateKey(createErr) {
 				return createErr
 			}
 			outcomeErr = xjb_api_error_code.ErrInvalidArguments

@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-package project_template_go.api.v1;
+package xjb_api.v1;
 
 option go_package = "github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_grpc/xjb_api_grpc_protobuf;xjb_api_grpc_protobuf";
 

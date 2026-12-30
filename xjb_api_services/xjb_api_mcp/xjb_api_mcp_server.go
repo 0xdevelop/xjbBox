@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_session"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_executer"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_methods_adapter"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_method"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -57,25 +58,24 @@ func newMCPServer() *mcp.Server {
 			},
 		},
 	)
-	server.AddReceivingMiddleware(explicitIsErrorMiddleware)
+	server.AddReceivingMiddleware(explicitIsErrorMiddleware, visibleToolsMiddleware)
 
-	for _, method := range xjb_api_methods_adapter.Methods() {
-		method := method
+	for _, method := range xjb_api_method.Methods() {
 		server.AddTool(
 			&mcp.Tool{
 				Name:        method.Name,
 				Description: method.Description,
-				InputSchema: method.InputSchemaWithoutGateToken(),
+				InputSchema: method.InputSchema,
 			},
 			func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-				return executeSupportedMethod(ctx, request, method.Name)
+				return callMethod(ctx, request, method.Name)
 			},
 		)
 	}
 	return server
 }
 
-func executeSupportedMethod(ctx context.Context, request *mcp.CallToolRequest, methodName string) (*mcp.CallToolResult, error) {
+func callMethod(ctx context.Context, request *mcp.CallToolRequest, methodName string) (*mcp.CallToolResult, error) {
 	var arguments interface{} = map[string]interface{}{}
 	if request != nil && request.Params != nil &&
 		len(request.Params.Arguments) > 0 {
@@ -139,6 +139,26 @@ func explicitIsErrorMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
 			ResultBase: mcp.ResultBase{Meta: toolResult.Meta},
 			result:     toolResult,
 		}, nil
+	}
+}
+
+// visibleToolsMiddleware 只列出当前调用方能调用的方法，不把内部方法的名字和参数展示给成品使用者。
+func visibleToolsMiddleware(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
+		result, err := next(ctx, method, request)
+		listed, ok := result.(*mcp.ListToolsResult)
+		if err != nil || !ok {
+			return result, err
+		}
+		authorization := ""
+		if extra := request.GetExtra(); extra != nil {
+			authorization = extra.Header.Get("Authorization")
+		}
+		visible := xjb_api_executer.Visible(xjb_api_auth_session.WithBearerToken(ctx, authorization))
+		listed.Tools = slices.DeleteFunc(slices.Clone(listed.Tools), func(tool *mcp.Tool) bool { return !visible(tool.Name) })
+		// 不写缓存范围等于允许公开缓存，会把一个人的列表给到其他人。
+		listed.CacheScope = "private"
+		return listed, nil
 	}
 }
 

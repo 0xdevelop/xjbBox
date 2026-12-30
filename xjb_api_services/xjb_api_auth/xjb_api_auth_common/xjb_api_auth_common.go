@@ -20,11 +20,6 @@ import (
 var phonePattern = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
 var VerificationCodePattern = regexp.MustCompile(`^[0-9]{6}$`)
 
-func InputObject(input interface{}) (map[string]interface{}, bool) {
-	value, ok := input.(map[string]interface{})
-	return value, ok
-}
-
 func RequiredString(input map[string]interface{}, name string) (string, bool) {
 	value, ok := input[name].(string)
 	value = strings.TrimSpace(value)

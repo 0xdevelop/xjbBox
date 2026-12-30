@@ -6,12 +6,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 	"sync"
 	"time"
 
-	mysqlDriver "github.com/go-sql-driver/mysql"
-	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 )
 
@@ -70,23 +67,4 @@ func WriteTransaction(db *gorm.DB, model interface{}, run func(tx *gorm.DB) erro
 		})
 	}
 	return db.Transaction(run, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
-}
-
-// IsDuplicateKeyError 判断唯一键冲突。覆盖 GORM、MySQL、PostgreSQL 和 SQLite。
-func IsDuplicateKeyError(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, gorm.ErrDuplicatedKey) {
-		return true
-	}
-	var mysqlError *mysqlDriver.MySQLError
-	if errors.As(err, &mysqlError) && mysqlError.Number == 1062 {
-		return true
-	}
-	var pgError *pgconn.PgError
-	if errors.As(err, &pgError) && pgError.Code == "23505" {
-		return true
-	}
-	return strings.Contains(err.Error(), "UNIQUE constraint failed")
 }

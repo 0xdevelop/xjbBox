@@ -138,7 +138,8 @@ var File_xjb_api_grpc_proto_proto protoreflect.FileDescriptor
 
 const file_xjb_api_grpc_proto_proto_rawDesc = "" +
 	"\n" +
-	"\x18xjb_api_grpc_proto.proto\x12\x1aproject_template_go.api.v1\x1a\x1cgoogle/protobuf/struct.proto\"u\n" +
+	"\x18xjb_api_grpc_proto.proto\x12\n" +
+	"xjb_api.v1\x1a\x1cgoogle/protobuf/struct.proto\"u\n" +
 	"\vCallRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x16\n" +
@@ -147,10 +148,10 @@ const file_xjb_api_grpc_proto_proto_rawDesc = "" +
 	"\fCallResponse\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12/\n" +
-	"\x06result\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x06result2g\n" +
+	"\x06result\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x06result2G\n" +
 	"\n" +
-	"APIService\x12Y\n" +
-	"\x04Call\x12'.project_template_go.api.v1.CallRequest\x1a(.project_template_go.api.v1.CallResponseBgZegithub.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_grpc/xjb_api_grpc_protobuf;xjb_api_grpc_protobufb\x06proto3"
+	"APIService\x129\n" +
+	"\x04Call\x12\x17.xjb_api.v1.CallRequest\x1a\x18.xjb_api.v1.CallResponseBgZegithub.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_grpc/xjb_api_grpc_protobuf;xjb_api_grpc_protobufb\x06proto3"
 
 var (
 	file_xjb_api_grpc_proto_proto_rawDescOnce sync.Once
@@ -166,15 +167,15 @@ func file_xjb_api_grpc_proto_proto_rawDescGZIP() []byte {
 
 var file_xjb_api_grpc_proto_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_xjb_api_grpc_proto_proto_goTypes = []any{
-	(*CallRequest)(nil),     // 0: project_template_go.api.v1.CallRequest
-	(*CallResponse)(nil),    // 1: project_template_go.api.v1.CallResponse
+	(*CallRequest)(nil),     // 0: xjb_api.v1.CallRequest
+	(*CallResponse)(nil),    // 1: xjb_api.v1.CallResponse
 	(*structpb.Struct)(nil), // 2: google.protobuf.Struct
 }
 var file_xjb_api_grpc_proto_proto_depIdxs = []int32{
-	2, // 0: project_template_go.api.v1.CallRequest.params:type_name -> google.protobuf.Struct
-	2, // 1: project_template_go.api.v1.CallResponse.result:type_name -> google.protobuf.Struct
-	0, // 2: project_template_go.api.v1.APIService.Call:input_type -> project_template_go.api.v1.CallRequest
-	1, // 3: project_template_go.api.v1.APIService.Call:output_type -> project_template_go.api.v1.CallResponse
+	2, // 0: xjb_api.v1.CallRequest.params:type_name -> google.protobuf.Struct
+	2, // 1: xjb_api.v1.CallResponse.result:type_name -> google.protobuf.Struct
+	0, // 2: xjb_api.v1.APIService.Call:input_type -> xjb_api.v1.CallRequest
+	1, // 3: xjb_api.v1.APIService.Call:output_type -> xjb_api.v1.CallResponse
 	3, // [3:4] is the sub-list for method output_type
 	2, // [2:3] is the sub-list for method input_type
 	2, // [2:2] is the sub-list for extension type_name

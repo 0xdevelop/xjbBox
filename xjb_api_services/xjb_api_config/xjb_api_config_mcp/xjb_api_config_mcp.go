@@ -1,9 +1,5 @@
 package xjb_api_config_mcp
 
-var (
-	CurrentAPICfgMCP *XJBAPIConfigMCP
-)
-
 type XJBAPIConfigMCPTransportType string
 
 const (

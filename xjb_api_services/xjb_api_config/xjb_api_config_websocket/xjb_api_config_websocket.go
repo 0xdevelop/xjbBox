@@ -1,7 +1,5 @@
 package xjb_api_config_websocket
 
-var CurrentAPICfgWebSocket *XJBAPIConfigWebSocket
-
 type XJBAPIConfigWebSocket struct {
 	Enabled bool `yaml:"enabled" json:"enabled" toml:"enabled"`
 	// BindAddress 是监听地址（必填，无缺省）：127.0.0.1 仅本机，0.0.0.0 全部网卡。

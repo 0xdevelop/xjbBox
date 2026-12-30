@@ -16,8 +16,9 @@ import (
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_model"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_database"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_error_code"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_methods_adapter"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_method"
 	"github.com/0xdevelop/xjbBox/xjb_log"
+	"github.com/0xdevelop/xjbBox/xjb_orm/xjb_orm_error"
 	"github.com/google/uuid"
 	"github.com/resend/resend-go/v4"
 	"gorm.io/gorm"
@@ -38,64 +39,65 @@ var sendEmailRequest = func(ctx context.Context, apiKey string, request *resend.
 	return err
 }
 
-func LoadAPIMethods() {
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:        MethodVerificationCodeSendEmail,
-		Description: "生成邮箱验证码并记录 INFO 日志；邮件可选",
-		Public:      true,
-		InputSchema: xjb_api_auth_common.InputSchema(
-			map[string]interface{}{
-				"email": xjb_api_auth_common.StringSchema("email", 3, 320),
-			},
-			"email",
-		),
-		Execute: VerificationCodeEmailSend,
-	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:        MethodVerificationCodeCheckEmail,
-		Description: "检查邮箱验证码",
-		Public:      true,
-		InputSchema: xjb_api_auth_common.InputSchema(
-			map[string]interface{}{
-				"email":       xjb_api_auth_common.StringSchema("email", 3, 320),
-				"verify_code": xjb_api_auth_common.VerificationCodeSchema(),
-			},
-			"email",
-			"verify_code",
-		),
-		Execute: VerificationCodeEmailCheck,
-	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:        MethodVerificationCodeSendSMS,
-		Description: "发送短信验证码（暂不支持）",
-		Public:      true,
-		InputSchema: xjb_api_auth_common.InputSchema(
-			map[string]interface{}{
-				"phone": xjb_api_auth_common.PhoneSchema(),
-			},
-			"phone",
-		),
-		Execute: VerificationCodePhoneSend,
-	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:        MethodVerificationCodeCheckSMS,
-		Description: "检查短信验证码（暂不支持）",
-		Public:      true,
-		InputSchema: xjb_api_auth_common.InputSchema(
-			map[string]interface{}{
-				"phone":       xjb_api_auth_common.PhoneSchema(),
-				"verify_code": xjb_api_auth_common.VerificationCodeSchema(),
-			},
-			"phone",
-			"verify_code",
-		),
-		Execute: VerificationCodePhoneCheck,
-	})
+// APIMethods 返回本域提供的方法。
+func APIMethods() []xjb_api_method.XJBAPIMethod {
+	return []xjb_api_method.XJBAPIMethod{
+		{
+			Name:        MethodVerificationCodeSendEmail,
+			Description: "发送邮箱验证码",
+			Access:      xjb_api_method.XJBAPIMethodAccessPublic,
+			InputSchema: xjb_api_auth_common.InputSchema(
+				map[string]interface{}{
+					"email": xjb_api_auth_common.StringSchema("email", 3, 320),
+				},
+				"email",
+			),
+			Execute: VerificationCodeEmailSend,
+		},
+		{
+			Name:        MethodVerificationCodeCheckEmail,
+			Description: "检查邮箱验证码",
+			Access:      xjb_api_method.XJBAPIMethodAccessPublic,
+			InputSchema: xjb_api_auth_common.InputSchema(
+				map[string]interface{}{
+					"email":       xjb_api_auth_common.StringSchema("email", 3, 320),
+					"verify_code": xjb_api_auth_common.VerificationCodeSchema(),
+				},
+				"email",
+				"verify_code",
+			),
+			Execute: VerificationCodeEmailCheck,
+		},
+		{
+			Name:        MethodVerificationCodeSendSMS,
+			Description: "发送短信验证码",
+			Access:      xjb_api_method.XJBAPIMethodAccessPublic,
+			InputSchema: xjb_api_auth_common.InputSchema(
+				map[string]interface{}{
+					"phone": xjb_api_auth_common.PhoneSchema(),
+				},
+				"phone",
+			),
+			Execute: VerificationCodePhoneSend,
+		},
+		{
+			Name:        MethodVerificationCodeCheckSMS,
+			Description: "检查短信验证码",
+			Access:      xjb_api_method.XJBAPIMethodAccessPublic,
+			InputSchema: xjb_api_auth_common.InputSchema(
+				map[string]interface{}{
+					"phone":       xjb_api_auth_common.PhoneSchema(),
+					"verify_code": xjb_api_auth_common.VerificationCodeSchema(),
+				},
+				"phone",
+				"verify_code",
+			),
+			Execute: VerificationCodePhoneCheck,
+		}}
 }
 
-func VerificationCodeEmailSend(ctx context.Context, input interface{}) (interface{}, error) {
-	params, ok := xjb_api_auth_common.InputObject(input)
-	if !ok || !xjb_api_auth_common.HasOnlyKeys(params, "email") {
+func VerificationCodeEmailSend(ctx context.Context, params map[string]interface{}) (interface{}, error) {
+	if !xjb_api_auth_common.HasOnlyKeys(params, "email") {
 		return nil, xjb_api_error_code.ErrInvalidArguments
 	}
 	emailValue, emailOK := xjb_api_auth_common.RequiredString(params, "email")
@@ -109,9 +111,8 @@ func VerificationCodeEmailSend(ctx context.Context, input interface{}) (interfac
 	return sendVerificationCodeEmail(ctx, email)
 }
 
-func VerificationCodeEmailCheck(ctx context.Context, input interface{}) (interface{}, error) {
-	params, ok := xjb_api_auth_common.InputObject(input)
-	if !ok || !xjb_api_auth_common.HasOnlyKeys(params, "email", "verify_code") {
+func VerificationCodeEmailCheck(ctx context.Context, params map[string]interface{}) (interface{}, error) {
+	if !xjb_api_auth_common.HasOnlyKeys(params, "email", "verify_code") {
 		return nil, xjb_api_error_code.ErrInvalidArguments
 	}
 	emailValue, emailOK := xjb_api_auth_common.RequiredString(params, "email")
@@ -127,11 +128,11 @@ func VerificationCodeEmailCheck(ctx context.Context, input interface{}) (interfa
 	return checkVerificationCode(ctx, email, code)
 }
 
-func VerificationCodePhoneSend(context.Context, interface{}) (interface{}, error) {
+func VerificationCodePhoneSend(context.Context, map[string]interface{}) (interface{}, error) {
 	return nil, xjb_api_error_code.ErrMethodNotSupported
 }
 
-func VerificationCodePhoneCheck(context.Context, interface{}) (interface{}, error) {
+func VerificationCodePhoneCheck(context.Context, map[string]interface{}) (interface{}, error) {
 	return nil, xjb_api_error_code.ErrMethodNotSupported
 }
 
@@ -192,7 +193,6 @@ func sendVerificationCodeEmail(ctx context.Context, email string) (map[string]in
 	}
 	return map[string]interface{}{
 		"sent":        emailEnabled,
-		"code_logged": true,
 		"delivery_id": deliveryID,
 		"expires_in":  verificationConfig.CodeTTLSeconds,
 	}, nil
@@ -347,7 +347,7 @@ func prepareVerificationCode(ctx context.Context, recipient string) (*xjb_api_au
 		if err == nil {
 			return verificationCode, code, deliveryID, nil
 		}
-		if !xjb_api_database.IsDuplicateKeyError(err) || attempt == 1 {
+		if !xjb_orm_error.IsDuplicateKey(err) || attempt == 1 {
 			return nil, "", "", err
 		}
 	}

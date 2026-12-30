@@ -31,7 +31,7 @@ func TestRecoverInterruptedDecidesByRecordState(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := openTaskDB(t, test.config)
-			if _, err := Accept(db, nil, "host.job", map[string]interface{}{}); err != nil {
+			if _, err := Accept(context.Background(), "host.job", nil); err != nil {
 				t.Fatal(err)
 			}
 			task, err := claimNext(context.Background())
@@ -62,7 +62,7 @@ func TestExpireQueuedUsesTheConfiguredLifetime(t *testing.T) {
 	db := openTaskDB(t, &XJBAPIAsyncTaskConfig{TaskLifecycleTimeoutEnabled: true, TaskLifecycleTimeoutSeconds: 60})
 	taskIDs := make([]string, 2)
 	for index := range taskIDs {
-		accepted, err := Accept(db, nil, "host.job", nil)
+		accepted, err := Accept(context.Background(), "host.job", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,10 +80,17 @@ func TestExpireQueuedUsesTheConfiguredLifetime(t *testing.T) {
 	}
 }
 
+// 同步方法里误用异步上报要得到明确错误，不能 panic。
+func TestReportingOutsideATaskReturnsAnError(t *testing.T) {
+	if err := Current(context.Background()).UpdateProgress(context.Background(), 10, ""); err != ErrNotInAsyncTask {
+		t.Fatalf("error = %v", err)
+	}
+}
+
 // 旧轮次迟到的上报不能写进新轮次。
 func TestReportsFromASupersededAttemptAreRejected(t *testing.T) {
 	db := openTaskDB(t, nil)
-	if _, err := Accept(db, nil, "host.job", nil); err != nil {
+	if _, err := Accept(context.Background(), "host.job", nil); err != nil {
 		t.Fatal(err)
 	}
 	task, err := claimNext(context.Background())
@@ -91,8 +98,8 @@ func TestReportsFromASupersededAttemptAreRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	unmarkInFlight(task.TaskID)
-	stale := context.WithValue(context.Background(), taskInfoContextKey{}, &XJBAPIAsyncTaskInfo{TaskID: task.TaskID, ExecutionCount: 1})
-	if err = UpdateProgress(stale, 10, "first attempt"); err != nil {
+	stale := &XJBAPIAsyncTaskHandle{TaskID: task.TaskID, ExecutionCount: 1}
+	if err = stale.UpdateProgress(context.Background(), 10, "first attempt"); err != nil {
 		t.Fatal(err)
 	}
 	if err = recoverInterrupted(context.Background()); err != nil {
@@ -102,7 +109,7 @@ func TestReportsFromASupersededAttemptAreRejected(t *testing.T) {
 		t.Fatalf("second claim: %+v %v", task, err)
 	}
 	t.Cleanup(func() { unmarkInFlight(task.TaskID) })
-	if err = UpdateProgress(stale, 90, "late"); err != ErrTaskNotActive {
+	if err = stale.UpdateProgress(context.Background(), 90, "late"); err != ErrTaskNotActive {
 		t.Fatalf("late report returned %v", err)
 	}
 	if got := readTask(t, db, task.TaskID); got.Progress != 10 {

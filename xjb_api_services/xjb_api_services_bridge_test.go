@@ -41,30 +41,31 @@ func TestBridgeIdentityWorksThroughTheEntryPackage(t *testing.T) {
 	}
 
 	db, port := openSDKTestDB(t), freePorts(t, 1)[0]
-	whoami := asyncMethod("host.whoami", func(ctx context.Context, _ interface{}) (interface{}, error) {
-		claims, claimsErr := AuthenticatedBridgeClaims(ctx)
-		if claimsErr != nil {
-			return nil, claimsErr
+	whoami := asyncMethod("host.whoami", func(ctx context.Context, _ map[string]interface{}) (interface{}, error) {
+		caller, callerErr := Caller(ctx)
+		if callerErr != nil {
+			return nil, callerErr
 		}
-		return map[string]interface{}{"sub": claims.UserID}, nil
+		return map[string]interface{}{"sub": caller.BridgeClaims.UserID, "source": caller.AuthSource}, nil
 	})
 	whoami.Async = false
-	logout := asyncMethod("auth.logout", func(ctx context.Context, _ interface{}) (interface{}, error) {
-		ownerID, ownerErr := AuthenticatedOwnerID(ctx)
-		if ownerErr != nil {
-			return nil, ownerErr
+	logout := asyncMethod("auth.logout", func(ctx context.Context, _ map[string]interface{}) (interface{}, error) {
+		caller, callerErr := Caller(ctx)
+		if callerErr != nil {
+			return nil, callerErr
 		}
-		return map[string]interface{}{"logged_out": true}, RevokeBridgeUser(ctx, ownerID)
+		return map[string]interface{}{"logged_out": true}, RevokeBridgeUser(ctx, caller.UserID)
 	})
 	logout.Async = false
-	job := asyncMethod("host.job", func(ctx context.Context, _ interface{}) (interface{}, error) {
-		info, _ := AsyncTaskInfoFromContext(ctx)
-		return map[string]interface{}{"owner": info.UserID}, nil
+	job := asyncMethod("host.job", func(ctx context.Context, _ map[string]interface{}) (interface{}, error) {
+		caller, callerErr := Caller(ctx)
+		if callerErr != nil {
+			return nil, callerErr
+		}
+		return map[string]interface{}{"owner": caller.UserID}, nil
 	})
 	options := asyncOptions(db, port, whoami, logout, job)
-	options.Auth = &XJBAPIAuthConfig{AuthType: AuthTypeBridge, Bridge: &XJBAPIAuthConfigBridge{PublicKeyPath: keyPath}}
-	SetupRevocation(NewMemoryRevocationStore())
-	t.Cleanup(func() { SetupRevocation(nil) })
+	options.Auth = &XJBAPIAuthConfig{AuthType: AuthTypeBridge, Bridge: &XJBAPIAuthConfigBridge{PublicKeyPath: keyPath, RevocationStore: NewMemoryRevocationStore()}}
 	startAsync(t, options)
 
 	// 用户和令牌归外部 IdP，本地不建账户表，也不开放本地注册登录。
@@ -74,7 +75,7 @@ func TestBridgeIdentityWorksThroughTheEntryPackage(t *testing.T) {
 	}
 
 	token := sign(time.Now().Add(-time.Minute))
-	if got := callOK(t, port, token, "host.whoami", nil); got["sub"] != subject {
+	if got := callOK(t, port, token, "host.whoami", nil); got["sub"] != subject || got["source"] != AuthSourceBridge {
 		t.Fatalf("whoami = %v", got)
 	}
 	task := waitTask(t, port, token, callOK(t, port, token, "host.job", nil)["task_id"].(string))
@@ -87,7 +88,9 @@ func TestBridgeIdentityWorksThroughTheEntryPackage(t *testing.T) {
 	}
 	callOK(t, port, sign(time.Now().Add(2*time.Second)), "host.whoami", nil)
 
-	SetupRevocation(nil)
+	StopAPIServices()
+	options.Auth.Bridge.RevocationStore = nil
+	startAsync(t, options)
 	if RevokeBridgeUser(context.Background(), subject) == nil {
 		t.Fatal("revocation without a store was reported as success")
 	}

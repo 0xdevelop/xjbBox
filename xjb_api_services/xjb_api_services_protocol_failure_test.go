@@ -24,25 +24,24 @@ import (
 
 const internalFailureDetail = "dial tcp 10.0.0.8:3306 password=host-secret"
 
-func publicMethod(name string, execute func(context.Context, interface{}) (interface{}, error)) *XJBAPIMethod {
-	return &XJBAPIMethod{
+func publicMethod(name string, execute func(context.Context, map[string]interface{}) (interface{}, error)) XJBAPIMethod {
+	return XJBAPIMethod{
 		Name:        name,
-		Public:      true,
+		Access:      XJBAPIMethodAccessPublic,
 		InputSchema: map[string]interface{}{"type": "object"},
 		Execute:     execute,
 	}
 }
 
-func startWithMethods(t *testing.T, methods ...*XJBAPIMethod) []int {
+func startWithMethods(t *testing.T, methods ...XJBAPIMethod) []int {
 	t.Helper()
 	ports := freePorts(t, 4)
 	options := testOptions(openSDKTestDB(t), ports)
-	builtin := options.ExtensionMethods
-	options.ExtensionMethods = func() []*XJBAPIMethod { return append(builtin(), methods...) }
+	options.Methods = append(options.Methods, methods...)
 	if err := StartAPIServices(options); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	t.Cleanup(StopApiServices)
+	t.Cleanup(StopAPIServices)
 	return ports
 }
 
@@ -95,8 +94,8 @@ func assertInternalRPCError(t *testing.T, protocol string, payload string) {
 // 业务方法 panic 或返回普通 error 时，四种协议都只回通用内部错误，服务继续可用。
 func TestInternalFailuresStayContainedOnEveryProtocol(t *testing.T) {
 	ports := startWithMethods(t,
-		publicMethod("host.panic", func(context.Context, interface{}) (interface{}, error) { panic(internalFailureDetail) }),
-		publicMethod("host.broken", func(context.Context, interface{}) (interface{}, error) {
+		publicMethod("host.panic", func(context.Context, map[string]interface{}) (interface{}, error) { panic(internalFailureDetail) }),
+		publicMethod("host.broken", func(context.Context, map[string]interface{}) (interface{}, error) {
 			return nil, errors.New(internalFailureDetail)
 		}),
 	)
@@ -149,7 +148,7 @@ func TestInternalFailuresStayContainedOnEveryProtocol(t *testing.T) {
 // JSON-RPC 通知（没有 id）不论成败都不回包。
 func TestNotificationsNeverReceiveResponses(t *testing.T) {
 	ports := startWithMethods(t,
-		publicMethod("host.broken", func(context.Context, interface{}) (interface{}, error) {
+		publicMethod("host.broken", func(context.Context, map[string]interface{}) (interface{}, error) {
 			return nil, errors.New(internalFailureDetail)
 		}),
 	)
@@ -187,7 +186,7 @@ func TestNotificationsNeverReceiveResponses(t *testing.T) {
 
 func TestJSONRPCRejectsOversizedBody(t *testing.T) {
 	executed := false
-	ports := startWithMethods(t, publicMethod("host.sink", func(context.Context, interface{}) (interface{}, error) {
+	ports := startWithMethods(t, publicMethod("host.sink", func(context.Context, map[string]interface{}) (interface{}, error) {
 		executed = true
 		return "ok", nil
 	}))
@@ -207,11 +206,11 @@ func TestStartRejectsMethodsMCPCannotDescribe(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			options := testOptions(openSDKTestDB(t), freePorts(t, 4))
-			method := publicMethod("host.no_schema", func(context.Context, interface{}) (interface{}, error) { return nil, nil })
+			method := publicMethod("host.no_schema", func(context.Context, map[string]interface{}) (interface{}, error) { return nil, nil })
 			method.InputSchema = schema
-			options.ExtensionMethods = func() []*XJBAPIMethod { return []*XJBAPIMethod{method} }
+			options.Methods = []XJBAPIMethod{method}
 			if err := StartAPIServices(options); err == nil {
-				StopApiServices()
+				StopAPIServices()
 				t.Fatal("start accepted a method MCP cannot describe")
 			} else if !strings.Contains(err.Error(), "host.no_schema") {
 				t.Fatalf("error does not name the method: %v", err)
@@ -222,7 +221,7 @@ func TestStartRejectsMethodsMCPCannotDescribe(t *testing.T) {
 
 // 业务错误码误填 0 时不得被当成成功返回。
 func TestBusinessErrorWithSuccessCodeIsNotSuccess(t *testing.T) {
-	ports := startWithMethods(t, publicMethod("host.zero_code", func(context.Context, interface{}) (interface{}, error) {
+	ports := startWithMethods(t, publicMethod("host.zero_code", func(context.Context, map[string]interface{}) (interface{}, error) {
 		return nil, &xjb_api_error_code.XJBAPIError{Code: xjb_api_error_code.Success, Message: "forgot the code"}
 	}))
 	_, payload := postJSON(t, ports[0], nil, toolCallBody("1", "host.zero_code"))
@@ -235,7 +234,7 @@ func TestStopCancelsRequestsThatOutliveTheGracePeriod(t *testing.T) {
 	cancelled := make(chan struct{})
 	release := make(chan struct{})
 	defer close(release)
-	ports := startWithMethods(t, publicMethod("host.hang", func(ctx context.Context, _ interface{}) (interface{}, error) {
+	ports := startWithMethods(t, publicMethod("host.hang", func(ctx context.Context, _ map[string]interface{}) (interface{}, error) {
 		close(started)
 		select {
 		case <-ctx.Done():
@@ -251,7 +250,7 @@ func TestStopCancelsRequestsThatOutliveTheGracePeriod(t *testing.T) {
 		}
 	}()
 	<-started
-	StopApiServices()
+	StopAPIServices()
 	select {
 	case <-cancelled:
 	case <-time.After(2 * time.Second):

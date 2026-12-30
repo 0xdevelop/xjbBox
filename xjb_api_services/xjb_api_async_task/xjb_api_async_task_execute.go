@@ -11,9 +11,10 @@ import (
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_async_task/xjb_api_async_task_config"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_async_task/xjb_api_async_task_model"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_session"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_database"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_error_code"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_methods_adapter"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_method"
 	"github.com/0xdevelop/xjbBox/xjb_log"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -53,21 +54,6 @@ func isInFlight(taskID string) bool {
 	defer inFlightMutex.Unlock()
 	_, exists := inFlight[taskID]
 	return exists
-}
-
-// XJBAPIAsyncTaskInfo 是执行期的任务身份。异步执行不依赖受理时的登录状态，业务从这里取属主。
-type XJBAPIAsyncTaskInfo struct {
-	TaskID         string
-	UserID         *string
-	ExecutionCount int
-}
-
-type taskInfoContextKey struct{}
-
-// InfoFromContext 供异步 Execute 读取当前任务身份。
-func InfoFromContext(ctx context.Context) (*XJBAPIAsyncTaskInfo, bool) {
-	info, ok := ctx.Value(taskInfoContextKey{}).(*XJBAPIAsyncTaskInfo)
-	return info, ok
 }
 
 // claimNext 原子认领一条排队任务，没有任务时返回 nil。
@@ -136,11 +122,18 @@ func executeClaimed(ctx context.Context, task *xjb_api_async_task_model.XJBAPIAs
 		runCtx, cancel = context.WithDeadline(ctx, task.CreatedAt.Add(timeout))
 		defer cancel()
 	}
-	runCtx = context.WithValue(runCtx, taskInfoContextKey{}, &XJBAPIAsyncTaskInfo{
-		TaskID: task.TaskID, UserID: task.UserID, ExecutionCount: task.ExecutionCount,
+	method, registered := xjb_api_method.Method(task.Method)
+	runCtx = context.WithValue(runCtx, taskContextKey{}, &XJBAPIAsyncTaskHandle{
+		TaskID: task.TaskID, ExecutionCount: task.ExecutionCount, method: method,
 	})
+	if task.UserID != nil {
+		runCtx = xjb_api_auth_session.WithAsyncTaskOwner(runCtx, *task.UserID)
+	}
 
-	result, err := runMethod(runCtx, task)
+	result, err := "", errors.New("async method is no longer registered")
+	if registered {
+		result, err = runMethod(runCtx, method, task.InputPayload)
+	}
 	if err != nil && ctx.Err() != nil {
 		xjb_log.LogWarnf("async task interrupted by shutdown, will be resumed: task_id=%s", task.TaskID)
 		return
@@ -169,7 +162,7 @@ func executeClaimed(ctx context.Context, task *xjb_api_async_task_model.XJBAPIAs
 	}
 }
 
-func runMethod(ctx context.Context, task *xjb_api_async_task_model.XJBAPIAsyncTask) (result string, err error) {
+func runMethod(ctx context.Context, method *xjb_api_method.XJBAPIMethod, inputPayload string) (result string, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			err = fmt.Errorf("panic: %v\n%s", recovered, debug.Stack())
@@ -178,12 +171,8 @@ func runMethod(ctx context.Context, task *xjb_api_async_task_model.XJBAPIAsyncTa
 	if err = ctx.Err(); err != nil {
 		return "", err
 	}
-	method, ok := xjb_api_methods_adapter.Method(task.Method)
-	if !ok {
-		return "", errors.New("async method is no longer registered")
-	}
 	var input map[string]interface{}
-	if err = json.Unmarshal([]byte(task.InputPayload), &input); err != nil {
+	if err = json.Unmarshal([]byte(inputPayload), &input); err != nil {
 		return "", fmt.Errorf("decode task input: %w", err)
 	}
 	value, err := method.Execute(ctx, input)

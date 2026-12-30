@@ -4,8 +4,10 @@ package xjb_api_auth_config
 import (
 	"errors"
 	"net/mail"
+	"regexp"
 	"strings"
 
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_bridge"
 	"github.com/0xdevelop/xjbBox/xjb_log"
 )
 
@@ -31,6 +33,7 @@ const (
 type XJBAPIAuthConfig struct {
 	Enabled      *bool                         `yaml:"enabled" json:"enabled" toml:"enabled" comment:"统一准入门禁开关；缺省 true（fail-closed）；false=门禁放行不提供身份，依赖身份的方法不可用"`
 	AuthType     string                        `yaml:"auth_type" json:"auth_type" toml:"auth_type" comment:"鉴权类型；缺省 jwt（自签发），bridge=验外部 IdP 签发的令牌；非法值使全部受保护方法拒绝"`
+	APIKeyPrefix string                        `yaml:"api_key_prefix" json:"api_key_prefix" toml:"api_key_prefix" comment:"API key 明文前缀；缺省 key_。小写字母、数字、下划线，以 _ 结尾，最长 12。改动后旧前缀的 key 全部失效"`
 	Email        *XJBAPIAuthConfigEmail        `yaml:"email" json:"email" toml:"email" comment:"Email delivery configuration"`
 	Verification *XJBAPIAuthConfigVerification `yaml:"verification" json:"verification" toml:"verification" comment:"Verification code policy"`
 	Session      *XJBAPIAuthConfigSession      `yaml:"session" json:"session" toml:"session" comment:"JWT and refresh session policy"`
@@ -38,12 +41,15 @@ type XJBAPIAuthConfig struct {
 }
 
 type XJBAPIAuthConfigBridge struct {
-	Issuer                  string   `yaml:"issuer" json:"issuer" toml:"issuer" comment:"IdP 标识（记录用途）"`
-	AllowedAlgs             []string `yaml:"allowed_algs" json:"allowed_algs" toml:"allowed_algs" comment:"验签算法白名单；缺省 [ES256]；禁 none 与空串（fail-closed，防降级）"`
-	PublicKeyPath           string   `yaml:"public_key_path" json:"public_key_path" toml:"public_key_path" comment:"IdP 公钥 PEM 文件路径（PKIX，P-256）；bridge 形态必填"`
-	LeewaySeconds           int      `yaml:"leeway_seconds" json:"leeway_seconds" toml:"leeway_seconds" comment:"时钟偏移容忍秒数；缺省 60"`
-	RevocationEnabled       *bool    `yaml:"revocation_enabled" json:"revocation_enabled" toml:"revocation_enabled" comment:"本地登出吊销开关；缺省 true"`
-	RevocationMaxTTLSeconds int      `yaml:"revocation_max_ttl_seconds" json:"revocation_max_ttl_seconds" toml:"revocation_max_ttl_seconds" comment:"吊销记录保留秒数，应 >= IdP access token 最长寿命；缺省 86400"`
+	Issuer            string   `yaml:"issuer" json:"issuer" toml:"issuer" comment:"IdP 标识（记录用途）"`
+	AllowedAlgs       []string `yaml:"allowed_algs" json:"allowed_algs" toml:"allowed_algs" comment:"验签算法白名单；缺省 [ES256]；禁 none 与空串（fail-closed，防降级）"`
+	PublicKeyPath     string   `yaml:"public_key_path" json:"public_key_path" toml:"public_key_path" comment:"IdP 公钥 PEM 文件路径（PKIX，P-256）；bridge 形态必填"`
+	LeewaySeconds     int      `yaml:"leeway_seconds" json:"leeway_seconds" toml:"leeway_seconds" comment:"时钟偏移容忍秒数；缺省 60"`
+	RevocationEnabled *bool    `yaml:"revocation_enabled" json:"revocation_enabled" toml:"revocation_enabled" comment:"本地登出吊销开关；缺省 true"`
+	// RevocationStore 保存登出记录，由宿主在代码里传入，不来自配置文件。单进程可用 NewMemoryRevocationStore，
+	// 多实例部署要用共享存储实现。为空时只验签，登出后的令牌在过期前仍可用。
+	RevocationStore         xjb_api_auth_bridge.XJBAPIAuthBridgeRevocationStore `yaml:"-" json:"-" toml:"-"`
+	RevocationMaxTTLSeconds int                                                 `yaml:"revocation_max_ttl_seconds" json:"revocation_max_ttl_seconds" toml:"revocation_max_ttl_seconds" comment:"吊销记录保留秒数，应 >= IdP access token 最长寿命；缺省 86400"`
 }
 
 type XJBAPIAuthConfigEmail struct {
@@ -75,7 +81,7 @@ type XJBAPIAuthConfigSession struct {
 }
 
 // AuthGateEnabled 统一准入门禁是否启用：配置段或 enabled 键缺席一律按启用处理（fail-closed），
-// 只有显式 enabled: false 才放行门禁——放行不提供身份，依赖 AuthenticatedUser 的方法照常拒绝。
+// 只有显式 enabled: false 才放行门禁——放行不提供身份，依赖调用方身份的方法照常拒绝。
 func AuthGateEnabled() bool {
 	if CurrentCfgAuth == nil || CurrentCfgAuth.Enabled == nil {
 		return true
@@ -83,12 +89,17 @@ func AuthGateEnabled() bool {
 	return *CurrentCfgAuth.Enabled
 }
 
-// CurrentAuthType 返回门禁鉴权类型：缺省 jwt；非法值返回 error，门禁按 fail-closed 拒绝全部受保护方法。
+// CurrentAuthType 返回当前生效配置的鉴权类型。
 func CurrentAuthType() (string, error) {
-	if CurrentCfgAuth == nil {
+	return AuthTypeOf(CurrentCfgAuth)
+}
+
+// AuthTypeOf 返回配置的鉴权类型：缺省 jwt；非法值返回 error，门禁按 fail-closed 拒绝全部受保护方法。
+func AuthTypeOf(config *XJBAPIAuthConfig) (string, error) {
+	if config == nil {
 		return AuthTypeJWT, nil
 	}
-	authType := strings.ToLower(strings.TrimSpace(CurrentCfgAuth.AuthType))
+	authType := strings.ToLower(strings.TrimSpace(config.AuthType))
 	switch authType {
 	case "", AuthTypeJWT:
 		return AuthTypeJWT, nil
@@ -140,6 +151,26 @@ func RevocationEnabled() bool {
 	return *CurrentCfgAuth.Bridge.RevocationEnabled
 }
 
+const defaultAPIKeyPrefix = "key_"
+
+var apiKeyPrefixPattern = regexp.MustCompile(`^[a-z0-9_]{1,11}_$`)
+
+// ValidateAPIKeyPrefix 拒绝不合规的前缀。前缀用来区分 API key 和 JWT，不能含有 JWT 会出现的点号和大写字母。
+func ValidateAPIKeyPrefix(config *XJBAPIAuthConfig) error {
+	if config != nil && config.APIKeyPrefix != "" && !apiKeyPrefixPattern.MatchString(config.APIKeyPrefix) {
+		return errors.New("auth_cfg.api_key_prefix must be lower-case letters, digits or underscores, end with _ and be at most 12 characters")
+	}
+	return nil
+}
+
+// CurrentAPIKeyPrefix 返回当前 API key 明文前缀。
+func CurrentAPIKeyPrefix() string {
+	if CurrentCfgAuth == nil || CurrentCfgAuth.APIKeyPrefix == "" {
+		return defaultAPIKeyPrefix
+	}
+	return CurrentCfgAuth.APIKeyPrefix
+}
+
 // invalidConfigField 记录指向具体配置键的告警日志，帮助后端快速定位配置问题；敏感值只报字段名不报内容。
 func invalidConfigField(configKeyPath string, reason string) {
 	xjb_log.LogWarnf("auth config invalid: %s %s", configKeyPath, reason)
@@ -183,17 +214,6 @@ func ValidateVerificationAliases(cfg *XJBAPIAuthConfig) error {
 		return errors.New("auth_cfg.verification.send_interval_seconds conflicts with legacy resend_interval_seconds")
 	}
 	return nil
-}
-
-func CurrentEmailConfig() (*XJBAPIAuthConfigEmail, error) {
-	if CurrentCfgAuth == nil {
-		return nil, errors.New("email config is not initialized")
-	}
-	if err := ValidateEmailConfig(CurrentCfgAuth.Email); err != nil {
-		return nil, err
-	}
-	config := *CurrentCfgAuth.Email
-	return &config, nil
 }
 
 // ValidateEmailSelection 拒绝非法字段；未配齐邮件时仅提示，不阻断配置加载。

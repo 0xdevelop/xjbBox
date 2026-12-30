@@ -16,7 +16,7 @@ import (
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_session"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_database"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_error_code"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_methods_adapter"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_method"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -47,8 +47,6 @@ const (
 )
 
 var (
-	// ErrInvalidArguments 表示参数无法编码为 JSON。
-	ErrInvalidArguments = errors.New("invalid async task arguments")
 	// ErrTaskNotActive 表示任务已结束，或上报来自已经被取代的旧轮次。
 	ErrTaskNotActive = errors.New("task is not active")
 )
@@ -75,47 +73,52 @@ func Models() []interface{} {
 	}
 }
 
-func LoadAPIMethods() {
+// APIMethods 返回本域提供的方法。
+func APIMethods() []xjb_api_method.XJBAPIMethod {
 	taskIDSchema := func() map[string]interface{} {
 		return xjb_api_auth_common.InputSchema(
 			map[string]interface{}{"task_id": xjb_api_auth_common.StringSchema("uuid", 36, 36)},
 			"task_id",
 		)
 	}
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:          MethodTaskGet,
-		Description:   "查询我的异步任务状态、步进和结果",
-		APIKeyAllowed: true,
-		InputSchema:   taskIDSchema(),
-		Execute:       TaskGet,
-	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:          MethodTaskList,
-		Description:   "列出我的异步任务，新的在前，最多 50 条",
-		APIKeyAllowed: true,
-		InputSchema:   xjb_api_auth_common.InputSchema(map[string]interface{}{}),
-		Execute:       TaskList,
-	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:          MethodTaskCancel,
-		Description:   "取消我的排队中任务；执行中的任务不能取消",
-		APIKeyAllowed: true,
-		InputSchema:   taskIDSchema(),
-		Execute:       TaskCancel,
-	})
+	return []xjb_api_method.XJBAPIMethod{
+		{
+			Name:        MethodTaskGet,
+			Description: "查询我的异步任务状态、步进和结果",
+			Access:      xjb_api_method.XJBAPIMethodAccessAPIKey,
+			InputSchema: taskIDSchema(),
+			Execute:     TaskGet,
+		},
+		{
+			Name:        MethodTaskList,
+			Description: "列出我的异步任务，新的在前，最多 50 条",
+			Access:      xjb_api_method.XJBAPIMethodAccessAPIKey,
+			InputSchema: xjb_api_auth_common.InputSchema(map[string]interface{}{}),
+			Execute:     TaskList,
+		},
+		{
+			Name:        MethodTaskCancel,
+			Description: "取消我的排队中任务；执行中的任务不能取消",
+			Access:      xjb_api_method.XJBAPIMethodAccessAPIKey,
+			InputSchema: taskIDSchema(),
+			Execute:     TaskCancel,
+		}}
 }
 
-// Accept 把一次调用写入排队区并返回 task_id，随后唤醒调度。userID 为空表示没有属主，这类任务查不到也不能取消。
-func Accept(db *gorm.DB, userID *string, methodName string, arguments interface{}) (interface{}, error) {
-	if db == nil {
-		return nil, errors.New("relational storage is not initialized")
-	}
-	if methodName == "" {
-		return nil, errors.New("async task method is required")
-	}
+// Accept 把一次调用写入排队区并返回 task_id，随后唤醒调度。
+// 属主取自当前调用方；没有身份的调用不记属主，这类任务查不到也不能取消。
+func Accept(ctx context.Context, methodName string, arguments map[string]interface{}) (interface{}, error) {
 	inputJSON, err := json.Marshal(arguments)
 	if err != nil {
-		return nil, ErrInvalidArguments
+		return nil, err
+	}
+	var userID *string
+	if caller, callerErr := xjb_api_auth_session.Caller(ctx); callerErr == nil {
+		userID = &caller.UserID
+	}
+	db, err := xjb_api_database.GormDB(ctx)
+	if err != nil {
+		return nil, err
 	}
 	now := time.Now().UTC()
 	task := &xjb_api_async_task_model.XJBAPIAsyncTask{
@@ -142,25 +145,25 @@ func Accept(db *gorm.DB, userID *string, methodName string, arguments interface{
 }
 
 // taskRequest 取出 task_id 参数、调用方标识和数据库句柄。
-func taskRequest(ctx context.Context, input interface{}) (taskID string, ownerID string, db *gorm.DB, err error) {
-	params, ok := xjb_api_auth_common.InputObject(input)
-	if !ok || !xjb_api_auth_common.HasOnlyKeys(params, "task_id") {
+func taskRequest(ctx context.Context, params map[string]interface{}) (taskID string, ownerID string, db *gorm.DB, err error) {
+	if !xjb_api_auth_common.HasOnlyKeys(params, "task_id") {
 		return "", "", nil, xjb_api_error_code.ErrInvalidArguments
 	}
-	taskID, ok = xjb_api_auth_common.RequiredString(params, "task_id")
+	taskID, ok := xjb_api_auth_common.RequiredString(params, "task_id")
 	if !ok || uuid.Validate(taskID) != nil {
 		return "", "", nil, xjb_api_error_code.ErrInvalidArguments
 	}
-	if ownerID, err = xjb_api_auth_session.AuthenticatedOwnerID(ctx); err != nil {
+	caller, err := xjb_api_auth_session.Caller(ctx)
+	if err != nil {
 		return "", "", nil, err
 	}
 	db, err = xjb_api_database.GormDB(ctx)
-	return taskID, ownerID, db, err
+	return taskID, caller.UserID, db, err
 }
 
 // TaskGet 返回任务和全部步进。不存在与非本人统一返回参数错误，不泄露任务是否存在。
-func TaskGet(ctx context.Context, input interface{}) (interface{}, error) {
-	taskID, ownerID, db, err := taskRequest(ctx, input)
+func TaskGet(ctx context.Context, params map[string]interface{}) (interface{}, error) {
+	taskID, ownerID, db, err := taskRequest(ctx, params)
 	if err != nil {
 		return nil, err
 	}
@@ -202,12 +205,11 @@ func TaskGet(ctx context.Context, input interface{}) (interface{}, error) {
 	return map[string]interface{}{"task": item}, nil
 }
 
-func TaskList(ctx context.Context, input interface{}) (interface{}, error) {
-	params, ok := xjb_api_auth_common.InputObject(input)
-	if !ok || !xjb_api_auth_common.HasOnlyKeys(params) {
+func TaskList(ctx context.Context, params map[string]interface{}) (interface{}, error) {
+	if !xjb_api_auth_common.HasOnlyKeys(params) {
 		return nil, xjb_api_error_code.ErrInvalidArguments
 	}
-	ownerID, err := xjb_api_auth_session.AuthenticatedOwnerID(ctx)
+	caller, err := xjb_api_auth_session.Caller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +218,7 @@ func TaskList(ctx context.Context, input interface{}) (interface{}, error) {
 		return nil, err
 	}
 	var tasks []*xjb_api_async_task_model.XJBAPIAsyncTask
-	if err = db.Omit("input_payload", "result_payload").Where("user_id = ?", ownerID).
+	if err = db.Omit("input_payload", "result_payload").Where("user_id = ?", caller.UserID).
 		Order("id DESC").Limit(taskListLimit).Find(&tasks).Error; err != nil {
 		return nil, err
 	}
@@ -228,8 +230,8 @@ func TaskList(ctx context.Context, input interface{}) (interface{}, error) {
 }
 
 // TaskCancel 只取消还在排队的任务。执行中、已结束和非本人的任务统一返回参数错误。
-func TaskCancel(ctx context.Context, input interface{}) (interface{}, error) {
-	taskID, ownerID, db, err := taskRequest(ctx, input)
+func TaskCancel(ctx context.Context, params map[string]interface{}) (interface{}, error) {
+	taskID, ownerID, db, err := taskRequest(ctx, params)
 	if err != nil {
 		return nil, err
 	}

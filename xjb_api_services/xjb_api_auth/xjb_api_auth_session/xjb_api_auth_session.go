@@ -12,7 +12,7 @@ import (
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_model"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_database"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_error_code"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_methods_adapter"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_method"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_user"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_user/xjb_api_user_model"
 	"github.com/golang-jwt/jwt/v5"
@@ -32,64 +32,65 @@ const (
 	loginMethodVerifyCode = "verify_code"
 )
 
-func LoadAPIMethods() {
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:        MethodLoginEmail,
-		Description: "使用邮箱登录",
-		Public:      true,
-		InputSchema: xjb_api_auth_common.InputSchema(
-			map[string]interface{}{
-				"login_method": xjb_api_auth_common.EnumStringSchema("password"),
-				"email":        xjb_api_auth_common.StringSchema("email", 3, 320),
-				"password":     xjb_api_auth_common.StringSchema("", 1, 128),
-			},
-			"login_method",
-			"email",
-			"password",
-		),
-		Execute: AuthLoginEmail,
-	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:        MethodLoginPhone,
-		Description: "使用手机号登录",
-		Public:      true,
-		InputSchema: xjb_api_auth_common.InputSchema(
-			map[string]interface{}{
-				"login_method": xjb_api_auth_common.EnumStringSchema("password", "verify_code"),
-				"phone":        xjb_api_auth_common.PhoneSchema(),
-				"password":     xjb_api_auth_common.StringSchema("", 1, 128),
-				"verify_code":  xjb_api_auth_common.VerificationCodeSchema(),
-			},
-			"login_method",
-			"phone",
-		),
-		Execute: AuthLoginPhone,
-	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:        MethodLogout,
-		Description: "撤销当前登录状态",
-		InputSchema: xjb_api_auth_common.InputSchema(map[string]interface{}{}),
-		Execute:     AuthLogout,
-	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:          MethodJWTTokenCheck,
-		Description:   "按凭证种类分别检查当前自签 JWT 或 API key，返回用户身份与凭证来源；api_key_id 只是 key 行句柄",
-		APIKeyAllowed: true,
-		InputSchema:   xjb_api_auth_common.InputSchema(map[string]interface{}{}),
-		Execute:       AuthJWTTokenCheck,
-	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:        MethodJWTTokenRefresh,
-		Description: "轮换 refresh token 并签发新 JWT token",
-		Public:      true,
-		InputSchema: xjb_api_auth_common.TokenInputSchema("refresh_token"),
-		Execute:     AuthJWTTokenRefresh,
-	})
+// APIMethods 返回本域提供的方法。
+func APIMethods() []xjb_api_method.XJBAPIMethod {
+	return []xjb_api_method.XJBAPIMethod{
+		{
+			Name:        MethodLoginEmail,
+			Description: "使用邮箱登录",
+			Access:      xjb_api_method.XJBAPIMethodAccessPublic,
+			InputSchema: xjb_api_auth_common.InputSchema(
+				map[string]interface{}{
+					"login_method": xjb_api_auth_common.EnumStringSchema("password"),
+					"email":        xjb_api_auth_common.StringSchema("email", 3, 320),
+					"password":     xjb_api_auth_common.StringSchema("", 1, 128),
+				},
+				"login_method",
+				"email",
+				"password",
+			),
+			Execute: AuthLoginEmail,
+		},
+		{
+			Name:        MethodLoginPhone,
+			Description: "使用手机号登录",
+			Access:      xjb_api_method.XJBAPIMethodAccessPublic,
+			InputSchema: xjb_api_auth_common.InputSchema(
+				map[string]interface{}{
+					"login_method": xjb_api_auth_common.EnumStringSchema("password", "verify_code"),
+					"phone":        xjb_api_auth_common.PhoneSchema(),
+					"password":     xjb_api_auth_common.StringSchema("", 1, 128),
+					"verify_code":  xjb_api_auth_common.VerificationCodeSchema(),
+				},
+				"login_method",
+				"phone",
+			),
+			Execute: AuthLoginPhone,
+		},
+		{
+			Name:        MethodLogout,
+			Description: "撤销当前登录状态",
+			InputSchema: xjb_api_auth_common.InputSchema(map[string]interface{}{}),
+			Execute:     AuthLogout,
+		},
+		{
+			Name:        MethodJWTTokenCheck,
+			Description: "检查当前凭证，返回用户身份和凭证来源",
+			Access:      xjb_api_method.XJBAPIMethodAccessAPIKey,
+			InputSchema: xjb_api_auth_common.InputSchema(map[string]interface{}{}),
+			Execute:     AuthJWTTokenCheck,
+		},
+		{
+			Name:        MethodJWTTokenRefresh,
+			Description: "轮换 refresh token 并签发新 JWT token",
+			Access:      xjb_api_method.XJBAPIMethodAccessPublic,
+			InputSchema: xjb_api_auth_common.TokenInputSchema("refresh_token"),
+			Execute:     AuthJWTTokenRefresh,
+		}}
 }
 
-func AuthLoginEmail(ctx context.Context, input interface{}) (interface{}, error) {
-	params, ok := xjb_api_auth_common.InputObject(input)
-	if !ok || !xjb_api_auth_common.HasOnlyKeys(params, "login_method", "email", "password") {
+func AuthLoginEmail(ctx context.Context, params map[string]interface{}) (interface{}, error) {
+	if !xjb_api_auth_common.HasOnlyKeys(params, "login_method", "email", "password") {
 		return nil, xjb_api_error_code.ErrInvalidArguments
 	}
 	loginMethod, methodOK := xjb_api_auth_common.RequiredString(params, "login_method")
@@ -127,11 +128,7 @@ func AuthLoginEmail(ctx context.Context, input interface{}) (interface{}, error)
 	return tokens, nil
 }
 
-func AuthLoginPhone(ctx context.Context, input interface{}) (interface{}, error) {
-	params, ok := xjb_api_auth_common.InputObject(input)
-	if !ok {
-		return nil, xjb_api_error_code.ErrInvalidArguments
-	}
+func AuthLoginPhone(ctx context.Context, params map[string]interface{}) (interface{}, error) {
 	loginMethod, methodOK := xjb_api_auth_common.RequiredString(params, "login_method")
 	if !methodOK {
 		return nil, xjb_api_error_code.ErrInvalidArguments
@@ -176,16 +173,15 @@ func AuthLoginPhone(ctx context.Context, input interface{}) (interface{}, error)
 	return tokens, nil
 }
 
-func AuthLogout(ctx context.Context, input interface{}) (interface{}, error) {
-	params, ok := xjb_api_auth_common.InputObject(input)
-	if !ok || !xjb_api_auth_common.HasOnlyKeys(params) {
+func AuthLogout(ctx context.Context, params map[string]interface{}) (interface{}, error) {
+	if !xjb_api_auth_common.HasOnlyKeys(params) {
 		return nil, xjb_api_error_code.ErrInvalidArguments
 	}
 	identity, err := identityFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if callerFromIdentity(identity).AuthSource != AuthSourceSession {
+	if identity.session == nil {
 		// API key 没有 session 可撤销；吊销 key 走 auth.api_key.revoke。
 		return nil, xjb_api_error_code.ErrPermissionDenied
 	}
@@ -214,32 +210,27 @@ func AuthLogout(ctx context.Context, input interface{}) (interface{}, error) {
 	return map[string]interface{}{"logged_out": true}, nil
 }
 
-func AuthJWTTokenCheck(ctx context.Context, input interface{}) (interface{}, error) {
-	params, ok := xjb_api_auth_common.InputObject(input)
-	if !ok || !xjb_api_auth_common.HasOnlyKeys(params) {
+func AuthJWTTokenCheck(ctx context.Context, params map[string]interface{}) (interface{}, error) {
+	if !xjb_api_auth_common.HasOnlyKeys(params) {
 		return nil, xjb_api_error_code.ErrInvalidArguments
 	}
 	identity, err := identityFromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	caller := callerFromIdentity(identity)
-	result := map[string]interface{}{
-		"user":        identity.user,
-		"auth_source": caller.AuthSource,
+	if identity.apiKey != nil {
+		return map[string]interface{}{
+			"user": identity.user, "auth_source": AuthSourceAPIKey, "api_key_id": identity.apiKey.APIKeyID,
+		}, nil
 	}
-	switch caller.AuthSource {
-	case AuthSourceSession:
-		result["session_expires_at"] = identity.session.ExpiresAt.UTC().Format(time.RFC3339)
-	case AuthSourceAPIKey:
-		result["api_key_id"] = caller.APIKeyID
-	}
-	return result, nil
+	return map[string]interface{}{
+		"user": identity.user, "auth_source": AuthSourceSession,
+		"session_expires_at": identity.session.ExpiresAt.UTC().Format(time.RFC3339),
+	}, nil
 }
 
-func AuthJWTTokenRefresh(ctx context.Context, input interface{}) (interface{}, error) {
-	params, ok := xjb_api_auth_common.InputObject(input)
-	if !ok || !xjb_api_auth_common.HasOnlyKeys(params, "refresh_token") {
+func AuthJWTTokenRefresh(ctx context.Context, params map[string]interface{}) (interface{}, error) {
+	if !xjb_api_auth_common.HasOnlyKeys(params, "refresh_token") {
 		return nil, xjb_api_error_code.ErrInvalidArguments
 	}
 	token, ok := xjb_api_auth_common.RequiredString(params, "refresh_token")
@@ -431,13 +422,12 @@ func parseAccessToken(tokenValue string) (*accessTokenClaims, error) {
 	return claims, nil
 }
 
-// APIKeyPrefix 是用户级 API key 明文前缀；门禁据此区分 key 与 JWT。
-const APIKeyPrefix = "key_"
-
 // 调用方凭证来源。
 const (
-	AuthSourceSession = "session"
-	AuthSourceAPIKey  = "api_key"
+	AuthSourceSession   = "session"
+	AuthSourceAPIKey    = "api_key"
+	AuthSourceBridge    = "bridge"
+	AuthSourceAsyncTask = "async_task"
 )
 
 // apiKeyLastUsedWriteInterval 限制 last_used_at 的回写频率。
@@ -479,43 +469,73 @@ func requestCredential(ctx context.Context, params map[string]interface{}) strin
 	return tokenValue
 }
 
-// XJBAPIAuthCaller 带出本次调用的用户与凭证来源。身份是 UserID。
-// APIKeyID 是 key 行句柄，只在来源为 api_key 时有值，不是调用方身份。
+// XJBAPIAuthCaller 是当前调用方。UserID 总是有值，其余字段按来源填写。
 type XJBAPIAuthCaller struct {
-	UserID     string
+	// UserID 是业务身份：本地用户的 user_id，或外部令牌的 sub。
+	UserID string
+	// AuthSource 说明凭证来源，取值见 AuthSource 常量。
 	AuthSource string
-	APIKeyID   string
+	// APIKeyID 只在来源是 API key 时有值，用于审计，不是身份。
+	APIKeyID string
+	// User 是本地用户资料，来源是登录 session 或 API key 时有值。
+	User *XJBAPIAuthUser
+	// BridgeClaims 是外部令牌内容，来源是 bridge 时有值。
+	BridgeClaims *xjb_api_auth_bridge.XJBAPIAuthBridgeClaims
 }
 
-// identityFromContext 读取门禁写入的身份。没有用户，或 session 与 API key 都没有，返回权限错误。
+// XJBAPIAuthUser 是交给业务的用户资料，不含密码哈希和持久化字段。
+type XJBAPIAuthUser struct {
+	UserID          string
+	UserName        string
+	NickName        string
+	BindEmail       *string
+	BindPhone       *string
+	EmailVerifiedAt *time.Time
+	PhoneVerifiedAt *time.Time
+}
+
+type asyncTaskOwnerContextKey struct{}
+
+// WithAsyncTaskOwner 把任务属主写入异步执行的 context。属主来自受理时的身份，不要求登录状态仍然有效。
+func WithAsyncTaskOwner(ctx context.Context, userID string) context.Context {
+	return context.WithValue(ctx, asyncTaskOwnerContextKey{}, userID)
+}
+
+// Caller 返回当前调用方。没有身份时返回权限错误，业务可以原样返回这个错误。
+func Caller(ctx context.Context) (*XJBAPIAuthCaller, error) {
+	if identity, err := identityFromContext(ctx); err == nil {
+		user := identity.user
+		caller := &XJBAPIAuthCaller{
+			UserID:     user.UserID,
+			AuthSource: AuthSourceSession,
+			User: &XJBAPIAuthUser{
+				UserID: user.UserID, UserName: user.UserName, NickName: user.NickName,
+				BindEmail: user.BindEmail, BindPhone: user.BindPhone,
+				EmailVerifiedAt: user.EmailVerifiedAt, PhoneVerifiedAt: user.PhoneVerifiedAt,
+			},
+		}
+		if identity.apiKey != nil {
+			caller.AuthSource = AuthSourceAPIKey
+			caller.APIKeyID = identity.apiKey.APIKeyID
+		}
+		return caller, nil
+	}
+	if claims, ok := ctx.Value(bridgeClaimsContextKey{}).(*xjb_api_auth_bridge.XJBAPIAuthBridgeClaims); ok {
+		return &XJBAPIAuthCaller{UserID: claims.UserID, AuthSource: AuthSourceBridge, BridgeClaims: claims}, nil
+	}
+	if userID, ok := ctx.Value(asyncTaskOwnerContextKey{}).(string); ok {
+		return &XJBAPIAuthCaller{UserID: userID, AuthSource: AuthSourceAsyncTask}, nil
+	}
+	return nil, xjb_api_error_code.ErrPermissionDenied
+}
+
+// identityFromContext 读取本地账户门禁写入的身份。没有用户，或 session 与 API key 都没有，返回权限错误。
 func identityFromContext(ctx context.Context) (*authenticatedIdentity, error) {
 	identity, ok := ctx.Value(authenticatedIdentityContextKey{}).(*authenticatedIdentity)
 	if !ok || identity == nil || identity.user == nil || (identity.session == nil && identity.apiKey == nil) {
 		return nil, xjb_api_error_code.ErrPermissionDenied
 	}
 	return identity, nil
-}
-
-// callerFromIdentity 从已通过校验的身份取出 UserID 与凭证来源。
-// 来源为 api_key 时附带 key 行句柄，该句柄不是身份。
-func callerFromIdentity(identity *authenticatedIdentity) *XJBAPIAuthCaller {
-	caller := &XJBAPIAuthCaller{UserID: identity.user.UserID}
-	if identity.apiKey != nil {
-		caller.AuthSource = AuthSourceAPIKey
-		caller.APIKeyID = identity.apiKey.APIKeyID
-		return caller
-	}
-	caller.AuthSource = AuthSourceSession
-	return caller
-}
-
-// AuthenticatedCaller 读取本地账户门禁写入的用户与凭证来源；缺少身份时返回权限错误。
-func AuthenticatedCaller(ctx context.Context) (*XJBAPIAuthCaller, error) {
-	identity, err := identityFromContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return callerFromIdentity(identity), nil
 }
 
 // AuthenticateRequest 是 APIExecuter 统一准入门禁入口：按 auth_cfg.auth_type 分发。
@@ -544,12 +564,10 @@ func AuthenticateRequest(ctx context.Context, abilityParams interface{}) (contex
 // 令牌由外部 IdP 签发，本服务用 IdP 公钥本地验签 + 查本地吊销状态；
 // 无 session 库表、无 DB 用户行——身份即验签出的 claims。
 // 不接受本地 api_key，也没有外部系统的 api key 在本地当凭证的入口。
-// 业务方法在 bridge 形态下用 AuthenticatedBridgePrincipal(ctx) 读身份
-// （jwt 形态用 AuthenticatedUser，两者身份形状不同：DB 用户行 vs 令牌 claims）。
 
 var currentBridgeVerifier *xjb_api_auth_bridge.XJBAPIAuthBridgeTokenVerifier
 
-type bridgePrincipalContextKey struct{}
+type bridgeClaimsContextKey struct{}
 
 // InitializeBridge 按 auth_cfg.bridge 构造验签器（加载并校验 IdP 公钥）。
 // 应在服务启动期调用以 fail-fast；失败时门禁保持 fail-closed 全拒。
@@ -595,17 +613,7 @@ func authenticateRequestWithBridge(ctx context.Context, abilityParams interface{
 			return ctx, xjb_api_error_code.ErrPermissionDenied
 		}
 	}
-	return context.WithValue(ctx, bridgePrincipalContextKey{}, claims), nil
-}
-
-// AuthenticatedBridgePrincipal 供业务方法读取 bridge 门禁下传的调用方身份；
-// bridge 形态下非 Public 方法执行时必有。
-func AuthenticatedBridgePrincipal(ctx context.Context) (*xjb_api_auth_bridge.XJBAPIAuthBridgeClaims, error) {
-	claims, ok := ctx.Value(bridgePrincipalContextKey{}).(*xjb_api_auth_bridge.XJBAPIAuthBridgeClaims)
-	if !ok || claims == nil {
-		return nil, xjb_api_error_code.ErrPermissionDenied
-	}
-	return claims, nil
+	return context.WithValue(ctx, bridgeClaimsContextKey{}, claims), nil
 }
 
 // authCredential 是验证后的本地用户凭证；session 与 apiKey 只有一个非空。
@@ -628,7 +636,7 @@ func authAuthenticateUserRequest(ctx context.Context, abilityParams interface{})
 	}
 	var credential *authCredential
 	var err error
-	if strings.HasPrefix(tokenValue, APIKeyPrefix) {
+	if strings.HasPrefix(tokenValue, xjb_api_auth_config.CurrentAPIKeyPrefix()) {
 		credential, err = authVerifyAPIKey(ctx, tokenValue)
 	} else {
 		credential, err = authVerifyAccessToken(ctx, tokenValue)
@@ -717,27 +725,4 @@ func authLoadUserIdentity(ctx context.Context, credential *authCredential) (cont
 	return context.WithValue(ctx, authenticatedIdentityContextKey{}, &authenticatedIdentity{
 		user: user, session: credential.session, apiKey: credential.apiKey,
 	}), nil
-}
-
-// AuthenticatedUser 读取本地账户门禁写入的用户与会话；缺少身份时返回权限错误。
-// 凭证为 API key 时 session 为 nil。
-func AuthenticatedUser(ctx context.Context) (*xjb_api_user_model.XJBAPIUser, *xjb_api_auth_model.XJBAPIAuthSession, error) {
-	identity, err := identityFromContext(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	return identity.user, identity.session, nil
-}
-
-// AuthenticatedOwnerID 返回当前调用方的用户标识，两种鉴权形态通用：
-// jwt 形态取本地用户的 UserID，bridge 形态取令牌 claims 的 sub。缺少身份时返回权限错误。
-func AuthenticatedOwnerID(ctx context.Context) (string, error) {
-	if identity, err := identityFromContext(ctx); err == nil {
-		return identity.user.UserID, nil
-	}
-	claims, err := AuthenticatedBridgePrincipal(ctx)
-	if err != nil {
-		return "", err
-	}
-	return claims.UserID, nil
 }

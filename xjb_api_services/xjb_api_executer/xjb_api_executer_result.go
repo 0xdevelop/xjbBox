@@ -5,7 +5,6 @@ import (
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_error_code"
-	"github.com/0xdevelop/xjbBox/xjb_encryption"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -84,7 +83,7 @@ func resultContentText(value interface{}, errorCode int, errorMessage string, en
 		return "", err
 	}
 	if xjb_api_config.CurrentApiCfg != nil && xjb_api_config.CurrentApiCfg.NeedEncryption {
-		return xjb_encryption.XJBEnc(string(encoded), encryptionKey), nil
+		return encryptText(string(encoded), encryptionKey), nil
 	}
 	if text, ok := value.(string); ok {
 		return text, nil

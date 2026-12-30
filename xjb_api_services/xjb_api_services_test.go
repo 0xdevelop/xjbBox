@@ -24,14 +24,14 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestStartAPIServicesServesBuiltinAndExtensionMethods(t *testing.T) {
+func TestStartAPIServicesServesBuiltinAndHostMethods(t *testing.T) {
 	db := openSDKTestDB(t)
 	ports := freePorts(t, 4)
 	options := testOptions(db, ports)
 	if err := StartAPIServices(options); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	t.Cleanup(StopApiServices)
+	t.Cleanup(StopAPIServices)
 
 	assertJSONRPCTestMethod(t, ports[0])
 	assertMCPTestMethod(t, ports[1])
@@ -40,7 +40,7 @@ func TestStartAPIServicesServesBuiltinAndExtensionMethods(t *testing.T) {
 	assertProtectedMethodDenied(t, ports[0])
 	assertMCPDiscoversBuiltinAndExtension(t, ports[1])
 
-	StopApiServices()
+	StopAPIServices()
 	if err := StartAPIServices(options); err != nil {
 		t.Fatalf("restart: %v", err)
 	}
@@ -50,14 +50,14 @@ func TestStartAPIServicesServesBuiltinAndExtensionMethods(t *testing.T) {
 func TestStartAPIServicesReusesProtectedExtensionMethod(t *testing.T) {
 	db := openSDKTestDB(t)
 	ports := freePorts(t, 1)
-	method := &XJBAPIMethod{
+	method := XJBAPIMethod{
 		Name:   "host.protected",
-		Public: false,
+		Access: XJBAPIMethodAccessLogin,
 		InputSchema: map[string]interface{}{
 			"type":       "object",
 			"properties": map[string]interface{}{},
 		},
-		Execute: func(context.Context, interface{}) (interface{}, error) {
+		Execute: func(context.Context, map[string]interface{}) (interface{}, error) {
 			return "protected", nil
 		},
 	}
@@ -67,20 +67,20 @@ func TestStartAPIServicesReusesProtectedExtensionMethod(t *testing.T) {
 		API: &XJBAPIConfig{
 			APICfgJsonRPC: &XJBAPIConfigJsonRPC{Enabled: true, BindAddress: "127.0.0.1", Port: ports[0]},
 		},
-		DB:               db,
-		ExtensionMethods: func() []*XJBAPIMethod { return []*XJBAPIMethod{method} },
+		DB:      db,
+		Methods: []XJBAPIMethod{method},
 	}
 	if err := StartAPIServices(options); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	StopApiServices()
+	StopAPIServices()
 	if _, exists := method.InputSchema["properties"].(map[string]interface{})["jwt_token"]; exists {
 		t.Fatal("start mutated the host method schema")
 	}
 	if err := StartAPIServices(options); err != nil {
 		t.Fatalf("restart with the same method: %v", err)
 	}
-	t.Cleanup(StopApiServices)
+	t.Cleanup(StopAPIServices)
 }
 
 func TestStartAPIServicesRejectsUnsupportedAuthType(t *testing.T) {
@@ -116,28 +116,26 @@ func TestProtectedExtensionMethodRequiresCredential(t *testing.T) {
 			},
 		},
 		DB: db,
-		ExtensionMethods: func() []*XJBAPIMethod {
-			return []*XJBAPIMethod{{
-				Name:   "host.whoami",
-				Public: false,
-				InputSchema: map[string]interface{}{
-					"type":       "object",
-					"properties": map[string]interface{}{},
-				},
-				Execute: func(ctx context.Context, _ interface{}) (interface{}, error) {
-					user, err := AuthenticatedUser(ctx)
-					if err != nil {
-						return nil, err
-					}
-					return user.UserName, nil
-				},
-			}}
-		},
+		Methods: []XJBAPIMethod{{
+			Name:   "host.whoami",
+			Access: XJBAPIMethodAccessLogin,
+			InputSchema: map[string]interface{}{
+				"type":       "object",
+				"properties": map[string]interface{}{},
+			},
+			Execute: func(ctx context.Context, _ map[string]interface{}) (interface{}, error) {
+				caller, err := Caller(ctx)
+				if err != nil {
+					return nil, err
+				}
+				return caller.User.UserName, nil
+			},
+		}},
 	}
 	if err := StartAPIServices(options); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	t.Cleanup(StopApiServices)
+	t.Cleanup(StopAPIServices)
 
 	const password = "sdk-test-password"
 	if _, err := xjb_api_user.Create(db, "sdk_user", "sdk@example.com", password, time.Now().UTC()); err != nil {
@@ -192,7 +190,7 @@ func TestStartAPIServicesCleansUpAfterListenFailure(t *testing.T) {
 	defer blocker.Close()
 
 	if err = StartAPIServices(testOptions(db, ports)); err == nil {
-		StopApiServices()
+		StopAPIServices()
 		t.Fatal("listen conflict was not rejected")
 	}
 
@@ -200,7 +198,7 @@ func TestStartAPIServicesCleansUpAfterListenFailure(t *testing.T) {
 	if err = StartAPIServices(testOptions(db, ports)); err != nil {
 		t.Fatalf("start after failed listen: %v", err)
 	}
-	t.Cleanup(StopApiServices)
+	t.Cleanup(StopAPIServices)
 	assertJSONRPCTestMethod(t, ports[0])
 }
 
@@ -215,20 +213,18 @@ func testOptions(db *gorm.DB, ports []int) XJBAPIOptions {
 			APICfgGRPC:      &XJBAPIConfigGRPC{Enabled: true, BindAddress: "127.0.0.1", Port: ports[3]},
 		},
 		DB: db,
-		ExtensionMethods: func() []*XJBAPIMethod {
-			return []*XJBAPIMethod{{
-				Name:        "test",
-				Description: "检查统一 API 调用链是否可用",
-				Public:      true,
-				InputSchema: map[string]interface{}{
-					"type":                 "object",
-					"additionalProperties": false,
-				},
-				Execute: func(context.Context, interface{}) (interface{}, error) {
-					return "this is test method, request is success", nil
-				},
-			}}
-		},
+		Methods: []XJBAPIMethod{{
+			Name:        "test",
+			Description: "检查统一 API 调用链是否可用",
+			Access:      XJBAPIMethodAccessPublic,
+			InputSchema: map[string]interface{}{
+				"type":                 "object",
+				"additionalProperties": false,
+			},
+			Execute: func(context.Context, map[string]interface{}) (interface{}, error) {
+				return "this is test method, request is success", nil
+			},
+		}},
 	}
 }
 
@@ -362,8 +358,8 @@ func assertMCPDiscoversBuiltinAndExtension(t *testing.T, port int) {
 	for _, tool := range rpcResponse.Result.Tools {
 		found[tool.Name] = true
 	}
-	if !found["test"] || !found["auth.api_key.list"] {
-		t.Fatalf("mcp tools missing builtin or extension: %s", payload)
+	if !found["test"] || !found["auth.login.email"] || found["auth.api_key.list"] {
+		t.Fatalf("anonymous mcp list must hold exactly the public methods: %s", payload)
 	}
 }
 

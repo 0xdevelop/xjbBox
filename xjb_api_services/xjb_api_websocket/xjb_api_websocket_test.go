@@ -13,25 +13,27 @@ import (
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_error_code"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_jsonRPC/xjb_api_jsonRPC_protocol"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_methods_adapter"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_method"
 	"github.com/coder/websocket"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func loadTestMethod() {
-	xjb_api_methods_adapter.SupportedMethodsSetup()
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
+	xjb_api_method.Reset()
+	if err := xjb_api_method.Register(xjb_api_method.XJBAPIMethod{
 		Name:        "test",
 		Description: "检查统一 API 调用链是否可用",
-		Public:      true,
+		Access:      xjb_api_method.XJBAPIMethodAccessPublic,
 		InputSchema: map[string]interface{}{
 			"type":                 "object",
 			"additionalProperties": false,
 		},
-		Execute: func(context.Context, interface{}) (interface{}, error) {
+		Execute: func(context.Context, map[string]interface{}) (interface{}, error) {
 			return "this is test method, request is success", nil
 		},
-	})
+	}); err != nil {
+		panic(err)
+	}
 }
 
 func TestWebSocketCarriesTheUnifiedResponse(t *testing.T) {

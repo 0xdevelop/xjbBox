@@ -11,11 +11,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_common"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_config"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_model"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_session"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_database"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_error_code"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_methods_adapter"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_method"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -26,50 +27,54 @@ const (
 	MethodAPIKeyRevoke = "auth.api_key.revoke"
 	MethodAPIKeyDelete = "auth.api_key.delete"
 
-	apiKeyPrefixLength = 12
+	// 列表里展示的明文开头，用来辨认是哪一把。长度受 key_prefix 列宽限制。
+	apiKeyVisibleSecret = 8
+	apiKeyVisibleLimit  = 16
 )
 
-func LoadAPIMethods() {
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:        MethodAPIKeyIssue,
-		Description: "签发当前用户的 API key，明文只返回一次；仅登录 session 可签发，key 不能再签发。",
-		InputSchema: xjb_api_auth_common.InputSchema(
-			map[string]interface{}{
-				"name": xjb_api_auth_common.StringSchema("", 1, 64),
-			},
-			"name",
-		),
-		Execute: AuthAPIKeyIssue,
-	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:          MethodAPIKeyList,
-		Description:   "列出当前用户的 API key，不含明文与哈希；时间字段为 UTC 毫秒字符串。",
-		APIKeyAllowed: true,
-		InputSchema:   xjb_api_auth_common.InputSchema(map[string]interface{}{}),
-		Execute:       AuthAPIKeyList,
-	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:        MethodAPIKeyRevoke,
-		Description: "吊销一把 API key；仅登录 session 可吊销，且只能吊销自己的 key。",
-		InputSchema: xjb_api_auth_common.InputSchema(
-			map[string]interface{}{
-				"api_key_id": xjb_api_auth_common.StringSchema("uuid", 36, 36),
-			},
-			"api_key_id",
-		),
-		Execute: AuthAPIKeyRevoke,
-	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name:        MethodAPIKeyDelete,
-		Description: "删除一把已吊销的 API key；未吊销拒绝删除。仅登录 session 可删自己的 key。",
-		InputSchema: xjb_api_auth_common.InputSchema(
-			map[string]interface{}{
-				"api_key_id": xjb_api_auth_common.StringSchema("uuid", 36, 36),
-			},
-			"api_key_id",
-		),
-		Execute: AuthAPIKeyDelete,
-	})
+// APIMethods 返回本域提供的方法。
+func APIMethods() []xjb_api_method.XJBAPIMethod {
+	return []xjb_api_method.XJBAPIMethod{
+		{
+			Name:        MethodAPIKeyIssue,
+			Description: "签发我的 API key，明文只返回一次；需要登录",
+			InputSchema: xjb_api_auth_common.InputSchema(
+				map[string]interface{}{
+					"name": xjb_api_auth_common.StringSchema("", 1, 64),
+				},
+				"name",
+			),
+			Execute: AuthAPIKeyIssue,
+		},
+		{
+			Name:        MethodAPIKeyList,
+			Description: "列出我的 API key，不含明文；时间为 UTC 毫秒字符串",
+			Access:      xjb_api_method.XJBAPIMethodAccessAPIKey,
+			InputSchema: xjb_api_auth_common.InputSchema(map[string]interface{}{}),
+			Execute:     AuthAPIKeyList,
+		},
+		{
+			Name:        MethodAPIKeyRevoke,
+			Description: "吊销我的一把 API key，立即失效；需要登录",
+			InputSchema: xjb_api_auth_common.InputSchema(
+				map[string]interface{}{
+					"api_key_id": xjb_api_auth_common.StringSchema("uuid", 36, 36),
+				},
+				"api_key_id",
+			),
+			Execute: AuthAPIKeyRevoke,
+		},
+		{
+			Name:        MethodAPIKeyDelete,
+			Description: "删除我的一把已吊销的 API key；需要登录",
+			InputSchema: xjb_api_auth_common.InputSchema(
+				map[string]interface{}{
+					"api_key_id": xjb_api_auth_common.StringSchema("uuid", 36, 36),
+				},
+				"api_key_id",
+			),
+			Execute: AuthAPIKeyDelete,
+		}}
 }
 
 // XJBAPIAuthAPIKeyRecord 是对外返回的 key 视图：不含哈希。
@@ -101,7 +106,7 @@ func recordOf(apiKey *xjb_api_auth_model.XJBAPIAuthAPIKey) *XJBAPIAuthAPIKeyReco
 
 // sessionCaller 只接受登录 session：签发、吊销和删除不允许用 key 换 key。
 func sessionCaller(ctx context.Context) (*xjb_api_auth_session.XJBAPIAuthCaller, error) {
-	caller, err := xjb_api_auth_session.AuthenticatedCaller(ctx)
+	caller, err := xjb_api_auth_session.Caller(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -111,13 +116,12 @@ func sessionCaller(ctx context.Context) (*xjb_api_auth_session.XJBAPIAuthCaller,
 	return caller, nil
 }
 
-func AuthAPIKeyIssue(ctx context.Context, input interface{}) (interface{}, error) {
+func AuthAPIKeyIssue(ctx context.Context, params map[string]interface{}) (interface{}, error) {
 	caller, err := sessionCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
-	params, ok := xjb_api_auth_common.InputObject(input)
-	if !ok || !xjb_api_auth_common.HasOnlyKeys(params, "name") {
+	if !xjb_api_auth_common.HasOnlyKeys(params, "name") {
 		return nil, xjb_api_error_code.ErrInvalidArguments
 	}
 	name, nameOK := xjb_api_auth_common.RequiredString(params, "name")
@@ -128,10 +132,11 @@ func AuthAPIKeyIssue(ctx context.Context, input interface{}) (interface{}, error
 	if err != nil {
 		return nil, err
 	}
-	plaintext := xjb_api_auth_session.APIKeyPrefix + secret
+	prefix := xjb_api_auth_config.CurrentAPIKeyPrefix()
+	plaintext := prefix + secret
 	apiKey := &xjb_api_auth_model.XJBAPIAuthAPIKey{
 		APIKeyID: uuid.NewString(), UserID: caller.UserID, Name: name,
-		KeyHash: xjb_api_auth_common.TokenHash(plaintext), KeyPrefix: plaintext[:apiKeyPrefixLength],
+		KeyHash: xjb_api_auth_common.TokenHash(plaintext), KeyPrefix: plaintext[:min(len(prefix)+apiKeyVisibleSecret, apiKeyVisibleLimit)],
 	}
 	db, err := xjb_api_database.GormDB(ctx)
 	if err != nil {
@@ -148,13 +153,12 @@ func AuthAPIKeyIssue(ctx context.Context, input interface{}) (interface{}, error
 	}, nil
 }
 
-func AuthAPIKeyList(ctx context.Context, input interface{}) (interface{}, error) {
-	caller, err := xjb_api_auth_session.AuthenticatedCaller(ctx)
+func AuthAPIKeyList(ctx context.Context, params map[string]interface{}) (interface{}, error) {
+	caller, err := xjb_api_auth_session.Caller(ctx)
 	if err != nil {
 		return nil, err
 	}
-	params, ok := xjb_api_auth_common.InputObject(input)
-	if !ok || !xjb_api_auth_common.HasOnlyKeys(params) {
+	if !xjb_api_auth_common.HasOnlyKeys(params) {
 		return nil, xjb_api_error_code.ErrInvalidArguments
 	}
 	db, err := xjb_api_database.GormDB(ctx)
@@ -172,8 +176,8 @@ func AuthAPIKeyList(ctx context.Context, input interface{}) (interface{}, error)
 	return records, nil
 }
 
-func AuthAPIKeyRevoke(ctx context.Context, input interface{}) (interface{}, error) {
-	apiKey, db, err := managedAPIKey(ctx, input)
+func AuthAPIKeyRevoke(ctx context.Context, params map[string]interface{}) (interface{}, error) {
+	apiKey, db, err := managedAPIKey(ctx, params)
 	if err != nil {
 		return nil, err
 	}
@@ -187,8 +191,8 @@ func AuthAPIKeyRevoke(ctx context.Context, input interface{}) (interface{}, erro
 	return recordOf(apiKey), nil
 }
 
-func AuthAPIKeyDelete(ctx context.Context, input interface{}) (interface{}, error) {
-	apiKey, db, err := managedAPIKey(ctx, input)
+func AuthAPIKeyDelete(ctx context.Context, params map[string]interface{}) (interface{}, error) {
+	apiKey, db, err := managedAPIKey(ctx, params)
 	if err != nil {
 		return nil, err
 	}
@@ -202,13 +206,12 @@ func AuthAPIKeyDelete(ctx context.Context, input interface{}) (interface{}, erro
 }
 
 // managedAPIKey 取出 session 调用者本人的一把 key。不存在与非本人都返回权限错误。
-func managedAPIKey(ctx context.Context, input interface{}) (*xjb_api_auth_model.XJBAPIAuthAPIKey, *gorm.DB, error) {
+func managedAPIKey(ctx context.Context, params map[string]interface{}) (*xjb_api_auth_model.XJBAPIAuthAPIKey, *gorm.DB, error) {
 	caller, err := sessionCaller(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	params, ok := xjb_api_auth_common.InputObject(input)
-	if !ok || !xjb_api_auth_common.HasOnlyKeys(params, "api_key_id") {
+	if !xjb_api_auth_common.HasOnlyKeys(params, "api_key_id") {
 		return nil, nil, xjb_api_error_code.ErrInvalidArguments
 	}
 	apiKeyID, idOK := xjb_api_auth_common.RequiredString(params, "api_key_id")

@@ -10,31 +10,33 @@ import (
 	"time"
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_methods_adapter"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_method"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func loadTestMethod() {
-	xjb_api_methods_adapter.SupportedMethodsSetup()
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
+	xjb_api_method.Reset()
+	if err := xjb_api_method.Register(xjb_api_method.XJBAPIMethod{
 		Name:        "test",
 		Description: "检查统一 API 调用链是否可用",
-		Public:      true,
+		Access:      xjb_api_method.XJBAPIMethodAccessPublic,
 		InputSchema: map[string]interface{}{
 			"type":                 "object",
 			"additionalProperties": false,
 		},
-		Execute: func(context.Context, interface{}) (interface{}, error) {
+		Execute: func(context.Context, map[string]interface{}) (interface{}, error) {
 			return "this is test method, request is success", nil
 		},
-	})
+	}); err != nil {
+		panic(err)
+	}
 }
 
 // expectedNegotiatedProtocolVersion 是当前 SDK 版本双方协商出的协议版本，
 // SDK 升级时同步更新；服务端不以它做请求头等值判断。
 const expectedNegotiatedProtocolVersion = "2026-07-28"
 
-func TestMCPUsesSupportedMethodsThroughLatestOfficialSDK(t *testing.T) {
+func TestMCPServesRegisteredMethodsThroughOfficialSDK(t *testing.T) {
 	loadTestMethod()
 	previousAPICfg := xjb_api_config.CurrentApiCfg
 	xjb_api_config.CurrentApiCfg = &xjb_api_config.XJBAPIConfig{}
@@ -84,7 +86,7 @@ func TestMCPUsesSupportedMethodsThroughLatestOfficialSDK(t *testing.T) {
 		t.Fatalf("list tools: %v", err)
 	}
 	expectedTools := make(map[string]struct{})
-	for _, method := range xjb_api_methods_adapter.Methods() {
+	for _, method := range xjb_api_method.Methods() {
 		expectedTools[method.Name] = struct{}{}
 	}
 	for _, tool := range listResult.Tools {
@@ -92,8 +94,8 @@ func TestMCPUsesSupportedMethodsThroughLatestOfficialSDK(t *testing.T) {
 		// MCP 的门禁凭证走 HTTP Authorization 头，工具入参不暴露 jwt_token。
 		schema, _ := tool.InputSchema.(map[string]interface{})
 		if properties, ok := schema["properties"].(map[string]interface{}); ok {
-			if _, leaked := properties[xjb_api_methods_adapter.GateTokenArgument]; leaked {
-				t.Fatalf("tool %s exposes %s in its MCP schema", tool.Name, xjb_api_methods_adapter.GateTokenArgument)
+			if _, leaked := properties[xjb_api_method.GateTokenArgument]; leaked {
+				t.Fatalf("tool %s exposes %s in its MCP schema", tool.Name, xjb_api_method.GateTokenArgument)
 			}
 		}
 	}

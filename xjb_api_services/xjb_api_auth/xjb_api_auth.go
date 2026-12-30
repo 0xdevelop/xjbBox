@@ -5,15 +5,18 @@ package xjb_api_auth
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_api_key"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_bridge"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_config"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_model"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_profile"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_register"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_session"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_verify_code"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_method"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_user"
 	"github.com/0xdevelop/xjbBox/xjb_log"
 )
@@ -25,6 +28,7 @@ type (
 	XJBAPIAuthConfigSession               = xjb_api_auth_config.XJBAPIAuthConfigSession
 	XJBAPIAuthConfigBridge                = xjb_api_auth_config.XJBAPIAuthConfigBridge
 	XJBAPIAuthCaller                      = xjb_api_auth_session.XJBAPIAuthCaller
+	XJBAPIAuthUser                        = xjb_api_auth_session.XJBAPIAuthUser
 	XJBAPIAuthBridgeClaims                = xjb_api_auth_bridge.XJBAPIAuthBridgeClaims
 	XJBAPIAuthBridgeRevocationStore       = xjb_api_auth_bridge.XJBAPIAuthBridgeRevocationStore
 	XJBAPIAuthBridgeRevocationStoreMemory = xjb_api_auth_bridge.XJBAPIAuthBridgeRevocationStoreMemory
@@ -36,18 +40,9 @@ const (
 	EmailProviderResend = xjb_api_auth_config.EmailProviderResend
 	AuthSourceSession   = xjb_api_auth_session.AuthSourceSession
 	AuthSourceAPIKey    = xjb_api_auth_session.AuthSourceAPIKey
+	AuthSourceBridge    = xjb_api_auth_session.AuthSourceBridge
+	AuthSourceAsyncTask = xjb_api_auth_session.AuthSourceAsyncTask
 )
-
-// XJBAPIAuthUser 是交给宿主的业务身份。不含密码哈希和持久化字段。
-type XJBAPIAuthUser struct {
-	UserID          string
-	UserName        string
-	NickName        string
-	BindEmail       *string
-	BindPhone       *string
-	EmailVerifiedAt *time.Time
-	PhoneVerifiedAt *time.Time
-}
 
 // Setup 校验并启用鉴权配置。bridge 形态在这里加载 IdP 公钥，失败即返回，不留到首个请求。
 func Setup(config *XJBAPIAuthConfig) error {
@@ -55,6 +50,9 @@ func Setup(config *XJBAPIAuthConfig) error {
 		return err
 	}
 	if err := xjb_api_auth_config.ValidateEmailSelection(config); err != nil {
+		return err
+	}
+	if err := xjb_api_auth_config.ValidateAPIKeyPrefix(config); err != nil {
 		return err
 	}
 	xjb_api_auth_config.CurrentCfgAuth = config
@@ -68,27 +66,29 @@ func Setup(config *XJBAPIAuthConfig) error {
 	if err = xjb_api_auth_session.InitializeBridge(); err != nil {
 		return err
 	}
+	xjb_api_auth_bridge.SetupRevocation(config.Bridge.RevocationStore)
 	if xjb_api_auth_config.RevocationEnabled() && !xjb_api_auth_bridge.RevocationConfigured() {
-		xjb_log.LogWarnf("bridge 本地吊销未装配(SetupRevocation 未调用): 登出后令牌在过期前仍可用")
+		xjb_log.LogWarnf("bridge.RevocationStore 未设置：登出后的令牌在过期前仍可用")
 	}
 	return nil
 }
 
 // Reset 清掉当前鉴权配置。
 func Reset() {
+	xjb_api_auth_bridge.SetupRevocation(nil)
 	xjb_api_auth_config.CurrentCfgAuth = nil
 }
 
-// localAccounts 报告当前形态是否使用本地账户。bridge 形态的用户和令牌都归外部 IdP，
+// localAccounts 报告配置是否使用本地账户。bridge 形态的用户和令牌都归外部 IdP，
 // 本地没有用户表、session 和 API key，相应的方法与库表都不装配。
-func localAccounts() bool {
-	authType, err := xjb_api_auth_config.CurrentAuthType()
+func localAccounts(config *XJBAPIAuthConfig) bool {
+	authType, err := xjb_api_auth_config.AuthTypeOf(config)
 	return err == nil && authType == AuthTypeJWT
 }
 
-// Models 返回当前鉴权形态需要迁移的库表模型。
-func Models() []interface{} {
-	if !localAccounts() {
+// Models 返回该鉴权配置需要迁移的库表模型。
+func Models(config *XJBAPIAuthConfig) []interface{} {
+	if !localAccounts(config) {
 		return nil
 	}
 	return append(xjb_api_user.Models(),
@@ -98,61 +98,32 @@ func Models() []interface{} {
 	)
 }
 
-// LoadAPIMethods 注册当前鉴权形态可用的鉴权方法。
-// bridge 形态不注册，宿主可以用 auth.logout 等名字注册自己转发 IdP 的方法。
-func LoadAPIMethods() {
-	if !localAccounts() {
-		return
+// APIMethods 返回该鉴权配置下可用的鉴权方法。
+// bridge 形态没有，宿主可以用 auth.logout 等名字提供自己转发 IdP 的方法。
+func APIMethods(config *XJBAPIAuthConfig) []xjb_api_method.XJBAPIMethod {
+	if !localAccounts(config) {
+		return nil
 	}
-	xjb_api_auth_verify_code.LoadAPIMethods()
-	xjb_api_auth_register.LoadAPIMethods()
-	xjb_api_auth_session.LoadAPIMethods()
-	xjb_api_auth_api_key.LoadAPIMethods()
+	return slices.Concat(
+		xjb_api_auth_verify_code.APIMethods(),
+		xjb_api_auth_register.APIMethods(),
+		xjb_api_auth_session.APIMethods(),
+		xjb_api_auth_api_key.APIMethods(),
+		xjb_api_auth_profile.APIMethods(),
+	)
 }
 
 // Maintain 执行一次准入域的周期清理。
 func Maintain(ctx context.Context) error {
-	if !localAccounts() {
+	if !localAccounts(xjb_api_auth_config.CurrentCfgAuth) {
 		return nil
 	}
 	return xjb_api_auth_verify_code.PurgeExpired(ctx)
 }
 
-// AuthenticatedOwnerID 返回当前调用方的用户标识，两种鉴权形态通用。
-func AuthenticatedOwnerID(ctx context.Context) (string, error) {
-	return xjb_api_auth_session.AuthenticatedOwnerID(ctx)
-}
-
-// AuthenticatedCaller 读取当前请求的用户和凭证来源（登录 session 或 API key）。
-func AuthenticatedCaller(ctx context.Context) (*XJBAPIAuthCaller, error) {
-	return xjb_api_auth_session.AuthenticatedCaller(ctx)
-}
-
-// AuthenticatedUser 读取当前请求的本地用户。session 和 API key 调用都有用户；bridge 形态没有本地用户，返回权限错误。
-func AuthenticatedUser(ctx context.Context) (*XJBAPIAuthUser, error) {
-	user, _, err := xjb_api_auth_session.AuthenticatedUser(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &XJBAPIAuthUser{
-		UserID:          user.UserID,
-		UserName:        user.UserName,
-		NickName:        user.NickName,
-		BindEmail:       user.BindEmail,
-		BindPhone:       user.BindPhone,
-		EmailVerifiedAt: user.EmailVerifiedAt,
-		PhoneVerifiedAt: user.PhoneVerifiedAt,
-	}, nil
-}
-
-// AuthenticatedBridgeClaims 读取 bridge 形态下已验签的外部令牌身份。
-func AuthenticatedBridgeClaims(ctx context.Context) (*XJBAPIAuthBridgeClaims, error) {
-	return xjb_api_auth_session.AuthenticatedBridgePrincipal(ctx)
-}
-
-// SetupRevocation 装配 bridge 形态的本地登出吊销存储，在启动服务前调用。
-func SetupRevocation(store XJBAPIAuthBridgeRevocationStore) {
-	xjb_api_auth_bridge.SetupRevocation(store)
+// Caller 返回当前调用方。
+func Caller(ctx context.Context) (*XJBAPIAuthCaller, error) {
+	return xjb_api_auth_session.Caller(ctx)
 }
 
 // NewMemoryRevocationStore 返回进程内吊销存储，供单进程或测试使用。

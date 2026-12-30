@@ -16,7 +16,7 @@ import (
 
 const asyncTestPassword = "sdk-test-password"
 
-func asyncOptions(db *gorm.DB, port int, methods ...*XJBAPIMethod) XJBAPIOptions {
+func asyncOptions(db *gorm.DB, port int, methods ...XJBAPIMethod) XJBAPIOptions {
 	return XJBAPIOptions{
 		ServerName: "sdk-test",
 		API:        &XJBAPIConfig{APICfgJsonRPC: &XJBAPIConfigJsonRPC{Enabled: true, BindAddress: "127.0.0.1", Port: port}},
@@ -25,15 +25,15 @@ func asyncOptions(db *gorm.DB, port int, methods ...*XJBAPIMethod) XJBAPIOptions
 			AccessTokenTTLSeconds: 60, RefreshTokenTTLSeconds: 120,
 		}},
 		// 轮询间隔远大于测试时长：能完成就说明靠的是受理后的即时唤醒。
-		AsyncTask:        &XJBAPIAsyncTaskConfig{PolicyDuration: "1h"},
-		DB:               db,
-		ExtensionMethods: func() []*XJBAPIMethod { return methods },
+		AsyncTask: &XJBAPIAsyncTaskConfig{PolicyDuration: "1h"},
+		DB:        db,
+		Methods:   methods,
 	}
 }
 
-func asyncMethod(name string, execute func(context.Context, interface{}) (interface{}, error)) *XJBAPIMethod {
-	return &XJBAPIMethod{
-		Name: name, Async: true, APIKeyAllowed: true, Execute: execute,
+func asyncMethod(name string, execute func(context.Context, map[string]interface{}) (interface{}, error)) XJBAPIMethod {
+	return XJBAPIMethod{
+		Name: name, Async: true, Access: XJBAPIMethodAccessAPIKey, Execute: execute,
 		InputSchema: map[string]interface{}{"type": "object", "properties": map[string]interface{}{}},
 	}
 }
@@ -43,7 +43,7 @@ func startAsync(t *testing.T, options XJBAPIOptions) {
 	if err := StartAPIServices(options); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(StopApiServices)
+	t.Cleanup(StopAPIServices)
 }
 
 func login(t *testing.T, db *gorm.DB, port int, name string) string {
@@ -114,36 +114,36 @@ func stepNames(task map[string]interface{}) string {
 func TestAsyncTaskRunsToEachOutcome(t *testing.T) {
 	db, port := openSDKTestDB(t), freePorts(t, 1)[0]
 	var ownerID atomic.Value
-	if err := RegisterAsyncTaskSteps("host.report", XJBAPIAsyncTaskStepSpec{Step: "render", BusinessStatuses: []string{"checked"}}); err != nil {
-		t.Fatal(err)
+	report := asyncMethod("host.report", nil)
+	report.Steps = []XJBAPIMethodStep{{Name: "render", Statuses: []string{"checked"}}}
+	report.Execute = func(ctx context.Context, input map[string]interface{}) (interface{}, error) {
+		task := AsyncTask(ctx)
+		caller, err := Caller(ctx)
+		if err != nil || caller.AuthSource != AuthSourceAsyncTask {
+			return nil, fmt.Errorf("missing task identity: %v %v", caller, err)
+		}
+		ownerID.Store(caller.UserID)
+		// 紧挨着的多次上报不能互相误判。
+		for _, report := range []func() error{
+			func() error { return task.UpdateProgress(ctx, 50, "half") },
+			func() error { return task.BeginStep(ctx, "render", "rendering") },
+			func() error { return task.ReportStatus(ctx, "checked", "ok") },
+			func() error { return task.ReportStatus(ctx, "checked", "ok") },
+		} {
+			if err := report(); err != nil {
+				return nil, err
+			}
+		}
+		if task.BeginStep(ctx, "unknown", "") == nil || task.ReportStatus(ctx, "unknown", "") == nil {
+			return nil, fmt.Errorf("unregistered step was accepted")
+		}
+		return map[string]interface{}{"echo": input}, nil
 	}
-	startAsync(t, asyncOptions(db, port,
-		asyncMethod("host.report", func(ctx context.Context, input interface{}) (interface{}, error) {
-			info, ok := AsyncTaskInfoFromContext(ctx)
-			if !ok || info.UserID == nil {
-				return nil, fmt.Errorf("missing task identity")
-			}
-			ownerID.Store(*info.UserID)
-			// 紧挨着的多次上报不能互相误判。
-			for _, report := range []func() error{
-				func() error { return UpdateAsyncTaskProgress(ctx, 50, "half") },
-				func() error { return BeginAsyncTaskStep(ctx, "render", "rendering") },
-				func() error { return ReportAsyncTaskStepStatus(ctx, "checked", "ok") },
-				func() error { return ReportAsyncTaskStepStatus(ctx, "checked", "ok") },
-			} {
-				if err := report(); err != nil {
-					return nil, err
-				}
-			}
-			if BeginAsyncTaskStep(ctx, "unknown", "") == nil || ReportAsyncTaskStepStatus(ctx, "unknown", "") == nil {
-				return nil, fmt.Errorf("unregistered step was accepted")
-			}
-			return map[string]interface{}{"echo": input}, nil
-		}),
-		asyncMethod("host.rejected", func(context.Context, interface{}) (interface{}, error) {
+	startAsync(t, asyncOptions(db, port, report,
+		asyncMethod("host.rejected", func(context.Context, map[string]interface{}) (interface{}, error) {
 			return nil, &XJBAPIError{Code: 20001, Message: strings.Repeat("缺货", 400)}
 		}),
-		asyncMethod("host.panic", func(context.Context, interface{}) (interface{}, error) { panic(internalFailureDetail) }),
+		asyncMethod("host.panic", func(context.Context, map[string]interface{}) (interface{}, error) { panic(internalFailureDetail) }),
 	))
 	alice, bob := login(t, db, port, "alice"), login(t, db, port, "bob_1")
 
@@ -195,10 +195,10 @@ func TestAsyncTaskBacklogRunsOnceAndConcurrently(t *testing.T) {
 	var mutex sync.Mutex
 	executed := map[string]int{}
 	running, peak := 0, 0
-	startAsync(t, asyncOptions(db, port, asyncMethod("host.job", func(ctx context.Context, _ interface{}) (interface{}, error) {
-		info, _ := AsyncTaskInfoFromContext(ctx)
+	startAsync(t, asyncOptions(db, port, asyncMethod("host.job", func(ctx context.Context, _ map[string]interface{}) (interface{}, error) {
+		task := AsyncTask(ctx)
 		mutex.Lock()
-		executed[info.TaskID]++
+		executed[task.TaskID]++
 		running++
 		peak = max(peak, running)
 		mutex.Unlock()
@@ -235,10 +235,10 @@ func TestAsyncTaskBacklogRunsOnceAndConcurrently(t *testing.T) {
 func TestAsyncTaskResumesAfterRestart(t *testing.T) {
 	db, port := openSDKTestDB(t), freePorts(t, 1)[0]
 	started := make(chan struct{}, 2)
-	options := asyncOptions(db, port, asyncMethod("host.long", func(ctx context.Context, _ interface{}) (interface{}, error) {
-		info, _ := AsyncTaskInfoFromContext(ctx)
+	options := asyncOptions(db, port, asyncMethod("host.long", func(ctx context.Context, _ map[string]interface{}) (interface{}, error) {
+		task := AsyncTask(ctx)
 		started <- struct{}{}
-		if info.ExecutionCount == 1 {
+		if task.ExecutionCount == 1 {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}
@@ -248,7 +248,7 @@ func TestAsyncTaskResumesAfterRestart(t *testing.T) {
 	token := login(t, db, port, "alice")
 	taskID := callOK(t, port, token, "host.long", nil)["task_id"].(string)
 	<-started
-	StopApiServices()
+	StopAPIServices()
 	if err := StartAPIServices(options); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestAsyncTaskResumesAfterRestart(t *testing.T) {
 func TestAsyncTaskCancelOnlyAffectsQueuedTasks(t *testing.T) {
 	db, port := openSDKTestDB(t), freePorts(t, 1)[0]
 	disabled := false
-	options := asyncOptions(db, port, asyncMethod("host.job", func(context.Context, interface{}) (interface{}, error) {
+	options := asyncOptions(db, port, asyncMethod("host.job", func(context.Context, map[string]interface{}) (interface{}, error) {
 		t.Error("task ran although dispatching is disabled on this instance")
 		return nil, nil
 	}))
@@ -289,7 +289,7 @@ func TestStartRejectsAmbiguousAsyncTaskConfig(t *testing.T) {
 		options := asyncOptions(openSDKTestDB(t), freePorts(t, 1)[0])
 		options.AsyncTask = config
 		if err := StartAPIServices(options); err == nil {
-			StopApiServices()
+			StopAPIServices()
 			t.Errorf("%s: ambiguous config was accepted", name)
 		}
 	}

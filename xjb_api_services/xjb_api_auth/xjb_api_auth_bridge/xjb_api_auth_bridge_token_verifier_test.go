@@ -143,7 +143,7 @@ func TestBridgeVerifier_SubNumberOrString(t *testing.T) {
 	stringSub := signTestJWT(t, key, "ES256", map[string]any{"sub": "user-abc", "type": "access", "exp": exp})
 	claims, err = verifier.VerifyToken(stringSub)
 	if err != nil || claims.UserID != "user-abc" {
-		t.Fatalf("字符串 sub 应通过(模板不强制数字 uid): %v %#v", err, claims)
+		t.Fatalf("字符串 sub 应通过(不强制数字 uid): %v %#v", err, claims)
 	}
 
 	empty := signTestJWT(t, key, "ES256", map[string]any{"sub": "  ", "type": "access", "exp": exp})

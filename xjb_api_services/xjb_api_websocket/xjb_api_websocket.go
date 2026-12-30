@@ -4,18 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_session"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_common"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config/xjb_api_config_websocket"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_executer"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_http"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_jsonRPC/xjb_api_jsonRPC_protocol"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_jsonRPC/xjb_api_jsonRPC_request"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_jsonRPC/xjb_api_jsonRPC_response"
@@ -27,26 +24,27 @@ const (
 	webSocketMaxMessageSize = 4 << 20
 	// webSocketMaxConcurrentCalls 是单条连接同时执行的调用上限，达到后暂停读取，由 TCP 反压客户端。
 	webSocketMaxConcurrentCalls = 64
+	webSocketDrainTimeout       = 5 * time.Second
 )
 
 var (
-	webSocketHTTPServer *http.Server
-	webSocketCancel     context.CancelFunc
-	webSocketHandlers   sync.WaitGroup
+	httpServer        = xjb_api_http.XJBAPIHTTPServer{Name: "WebSocket", Scheme: "ws"}
+	cancelConnections context.CancelFunc
+	webSocketHandlers sync.WaitGroup
 )
 
 func newWebSocketHandler(
 	serverContext context.Context,
-	apiCfgWebSocket *xjb_api_config_websocket.XJBAPIConfigWebSocket,
+	apiCfgWebSocket *xjb_api_config.XJBAPIConfigWebSocket,
 ) http.Handler {
 	muxRouter := http.NewServeMux()
-	muxRouter.HandleFunc("GET /robots.txt", xjb_api_common.RobotsHandler)
+	muxRouter.HandleFunc("GET /robots.txt", xjb_api_http.RobotsHandler)
 	muxRouter.HandleFunc("GET /{$}", func(
 		writer http.ResponseWriter,
 		request *http.Request,
 	) {
 		if !strings.EqualFold(request.Header.Get("Upgrade"), "websocket") {
-			xjb_api_common.HomeHandler(writer, request)
+			xjb_api_http.HomeHandler(writer, request)
 			return
 		}
 		serveWebSocket(
@@ -56,13 +54,13 @@ func newWebSocketHandler(
 			request,
 		)
 	})
-	muxRouter.HandleFunc("/", xjb_api_common.HomeHandler)
+	muxRouter.HandleFunc("/", xjb_api_http.HomeHandler)
 	return muxRouter
 }
 
 func serveWebSocket(
 	serverContext context.Context,
-	apiCfgWebSocket *xjb_api_config_websocket.XJBAPIConfigWebSocket,
+	apiCfgWebSocket *xjb_api_config.XJBAPIConfigWebSocket,
 	writer http.ResponseWriter,
 	request *http.Request,
 ) {
@@ -190,79 +188,32 @@ func processWebSocketRequest(
 	return responsePayload, false, err
 }
 
-func StartAPIServiceWithWebSocket(
-	apiCfgWebSocket *xjb_api_config_websocket.XJBAPIConfigWebSocket,
-) error {
-	if apiCfgWebSocket == nil {
-		return errors.New("WebSocket API config is nil")
-	}
-	if webSocketHTTPServer != nil {
-		return errors.New("WebSocket API server is already running")
-	}
-	xjb_api_config_websocket.CurrentAPICfgWebSocket = apiCfgWebSocket
-	if apiCfgWebSocket.Port < 1 || apiCfgWebSocket.Port > 65535 {
-		return errors.New("WebSocket API port must be between 1 and 65535")
-	}
-	if apiCfgWebSocket.BindAddress == "" {
-		return errors.New("api_cfg.api_cfg_websocket.bind_address is required")
-	}
-
-	addr := net.JoinHostPort(apiCfgWebSocket.BindAddress, strconv.Itoa(apiCfgWebSocket.Port))
-	listener, err := net.Listen("tcp", addr)
-	if err != nil {
+func StartAPIServiceWithWebSocket(config *xjb_api_config.XJBAPIConfigWebSocket) error {
+	serverContext, cancel := context.WithCancel(context.Background())
+	if err := httpServer.Start(config.BindAddress, config.Port, newWebSocketHandler(serverContext, config)); err != nil {
+		cancel()
 		return err
 	}
-
-	serverContext, cancel := context.WithCancel(context.Background())
-	server := &http.Server{
-		Addr:              addr,
-		Handler:           newWebSocketHandler(serverContext, apiCfgWebSocket),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-	webSocketCancel = cancel
-	webSocketHTTPServer = server
-	go func() {
-		xjb_log.LogInfof("WebSocket server %s", xjb_api_config.ApiListenServingLine("ws", apiCfgWebSocket.BindAddress, apiCfgWebSocket.Port, listener.Addr().String()))
-		if serveErr := server.Serve(listener); serveErr != nil &&
-			!errors.Is(serveErr, http.ErrServerClosed) {
-			xjb_log.LogErrorf(
-				"WebSocket server stopped unexpectedly: %v",
-				serveErr,
-			)
-		}
-	}()
+	cancelConnections = cancel
 	return nil
 }
 
-func StopApiServiceWithWebSocket() {
-	server := webSocketHTTPServer
-	if server == nil {
-		xjb_log.LogInfof("WebSocket server is not running")
+// StopAPIServiceWithWebSocket 先断开已升级的连接。它们不归 http.Server 管理，需要单独等待。
+func StopAPIServiceWithWebSocket() {
+	if cancelConnections == nil {
 		return
 	}
-	if webSocketCancel != nil {
-		webSocketCancel()
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	xjb_log.LogInfof("Shutting down WebSocket server...")
-	if err := server.Shutdown(ctx); err != nil {
-		xjb_log.LogErrorf("Error shutting down WebSocket server: %v", err)
-		_ = server.Close()
-	} else {
-		xjb_log.LogInfof("WebSocket server stopped successfully")
-	}
-	handlersDone := make(chan struct{})
+	cancelConnections()
+	cancelConnections = nil
+	httpServer.Stop()
+	drained := make(chan struct{})
 	go func() {
 		webSocketHandlers.Wait()
-		close(handlersDone)
+		close(drained)
 	}()
 	select {
-	case <-handlersDone:
-	case <-ctx.Done():
+	case <-drained:
+	case <-time.After(webSocketDrainTimeout):
 		xjb_log.LogErrorf("WebSocket connections did not exit before shutdown timeout")
 	}
-	webSocketHTTPServer = nil
-	webSocketCancel = nil
 }

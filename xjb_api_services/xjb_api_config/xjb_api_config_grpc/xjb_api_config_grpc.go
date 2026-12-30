@@ -1,7 +1,5 @@
 package xjb_api_config_grpc
 
-var CurrentAPICfgGRPC *XJBAPIConfigGRPC
-
 type XJBAPIConfigGRPC struct {
 	Enabled bool `yaml:"enabled" json:"enabled" toml:"enabled"`
 	// BindAddress 是监听地址（必填，无缺省）：127.0.0.1 仅本机，0.0.0.0 全部网卡。

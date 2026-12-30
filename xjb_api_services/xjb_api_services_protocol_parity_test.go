@@ -20,10 +20,12 @@ import (
 // 字段编排以 MCP 为准：同一次调用经四种协议返回的 result 必须逐字段相同。
 func TestEveryProtocolReturnsTheSameMCPResult(t *testing.T) {
 	ports := startWithMethods(t,
-		publicMethod("host.order", func(_ context.Context, input interface{}) (interface{}, error) {
-			return map[string]interface{}{"order_id": "o-1", "amount": 12.5, "echo": input}, nil
+		PublicMethod("host.order", "", func(_ context.Context, input struct {
+			SKU string `json:"sku,omitempty"`
+		}) (map[string]interface{}, error) {
+			return map[string]interface{}{"order_id": "o-1", "amount": 12.5, "sku": input.SKU}, nil
 		}),
-		publicMethod("host.rejected", func(context.Context, interface{}) (interface{}, error) {
+		publicMethod("host.rejected", func(context.Context, map[string]interface{}) (interface{}, error) {
 			return nil, &xjb_api_error_code.XJBAPIError{Code: 20001, Message: "out of stock"}
 		}),
 	)
@@ -54,6 +56,7 @@ func TestEveryProtocolReturnsTheSameMCPResult(t *testing.T) {
 	for name, params := range map[string]map[string]interface{}{
 		"success":           {"name": "host.order", "arguments": map[string]interface{}{"sku": "s-1"}},
 		"omitted arguments": {"name": "host.order"},
+		"wrong argument":    {"name": "host.order", "arguments": map[string]interface{}{"sku": 7.0}},
 		"business error":    {"name": "host.rejected", "arguments": map[string]interface{}{}},
 		"permission denied": {"name": "auth.api_key.list", "arguments": map[string]interface{}{}},
 	} {
@@ -99,7 +102,7 @@ func TestEveryProtocolReturnsTheSameMCPResult(t *testing.T) {
 // 同一条 WebSocket 连接上，未完成的慢调用不能挡住后面的调用。
 func TestWebSocketRunsCallsConcurrently(t *testing.T) {
 	release := make(chan struct{})
-	ports := startWithMethods(t, publicMethod("host.slow", func(ctx context.Context, _ interface{}) (interface{}, error) {
+	ports := startWithMethods(t, publicMethod("host.slow", func(ctx context.Context, _ map[string]interface{}) (interface{}, error) {
 		select {
 		case <-release:
 			return "slow done", nil

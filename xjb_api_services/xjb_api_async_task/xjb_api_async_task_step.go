@@ -4,15 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"regexp"
 	"slices"
-	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_async_task/xjb_api_async_task_model"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_database"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_method"
 	"gorm.io/gorm"
 )
 
@@ -27,102 +25,74 @@ const (
 	engineStepFinished = "finished"
 
 	// 与 message、error_message、progress_message 列宽一致。
-	messageMaxBytes     = 512
-	maxBusinessStatuses = 32
+	messageMaxBytes = 512
 )
 
 var (
-	ErrStepNoTaskContext            = errors.New("step report requires async task execute context")
-	ErrStepNotRegistered            = errors.New("step is not registered for this task method")
-	ErrStepBusinessStatusNotAllowed = errors.New("business status is not registered for the current step")
-	ErrNoOpenBusinessStep           = errors.New("no open business step in the current attempt")
-
-	stepNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+	ErrNotInAsyncTask     = errors.New("not running inside an async task")
+	ErrStepNotDeclared    = errors.New("step is not declared by this method")
+	ErrStatusNotDeclared  = errors.New("status is not declared by the current step")
+	ErrNoOpenBusinessStep = errors.New("no open business step in the current attempt")
 )
 
-// XJBAPIAsyncTaskStepSpec 是业务为异步方法注册的一个阶段，以及该阶段允许上报的业务状态。
-type XJBAPIAsyncTaskStepSpec struct {
-	Step             string
-	BusinessStatuses []string
+// XJBAPIAsyncTaskHandle 是正在执行的异步任务，供 Execute 上报进度和阶段。
+// 不在异步任务里时 Current 返回 nil，此时调用它的方法返回 ErrNotInAsyncTask，不会 panic。
+type XJBAPIAsyncTaskHandle struct {
+	TaskID string
+	// ExecutionCount 从 1 开始，大于 1 说明上一轮被中断，本次是重跑。
+	ExecutionCount int
+
+	method *xjb_api_method.XJBAPIMethod
 }
 
-var (
-	businessStepsMutex sync.RWMutex
-	businessSteps      = map[string]map[string][]string{}
-)
+type taskContextKey struct{}
 
-// RegisterBusinessSteps 注册一个异步方法的业务阶段。名字非法、与引擎阶段重名或重复时返回错误。
-// 再次注册会替换该方法原有的定义。
-func RegisterBusinessSteps(method string, specs ...XJBAPIAsyncTaskStepSpec) error {
-	if method == "" || len(specs) == 0 {
-		return errors.New("business steps require a method name and at least one step")
+// Current 返回正在执行的异步任务，不在异步任务里时返回 nil。
+func Current(ctx context.Context) *XJBAPIAsyncTaskHandle {
+	task, _ := ctx.Value(taskContextKey{}).(*XJBAPIAsyncTaskHandle)
+	return task
+}
+
+// UpdateProgress 上报 0 到 100 的进度。
+func (task *XJBAPIAsyncTaskHandle) UpdateProgress(ctx context.Context, progress float64, message string) error {
+	if !(progress >= 0 && progress <= 100) {
+		return errors.New("invalid task progress")
 	}
-	steps := make(map[string][]string, len(specs))
-	for _, spec := range specs {
-		switch spec.Step {
-		case engineStepAccepted, engineStepClaimed, engineStepRequeued, engineStepFinished:
-			return fmt.Errorf("%s: %s is reserved for the engine", method, spec.Step)
-		}
-		if _, duplicate := steps[spec.Step]; duplicate || !stepNamePattern.MatchString(spec.Step) {
-			return fmt.Errorf("%s: invalid or duplicate business step %q", method, spec.Step)
-		}
-		if len(spec.BusinessStatuses) > maxBusinessStatuses {
-			return fmt.Errorf("%s/%s: at most %d business statuses per step", method, spec.Step, maxBusinessStatuses)
-		}
-		for index, status := range spec.BusinessStatuses {
-			if !stepNamePattern.MatchString(status) || slices.Contains(spec.BusinessStatuses[:index], status) {
-				return fmt.Errorf("%s/%s: invalid or duplicate business status %q", method, spec.Step, status)
-			}
-		}
-		steps[spec.Step] = slices.Clone(spec.BusinessStatuses)
-	}
-	businessStepsMutex.Lock()
-	defer businessStepsMutex.Unlock()
-	businessSteps[method] = steps
-	return nil
-}
-
-func registeredStatuses(method string, step string) ([]string, bool) {
-	businessStepsMutex.RLock()
-	defer businessStepsMutex.RUnlock()
-	statuses, ok := businessSteps[method][step]
-	return statuses, ok
-}
-
-// BeginStep 供异步 Execute 开启一个已注册的业务阶段，上一个阶段随之关闭。
-func BeginStep(ctx context.Context, step string, message string) error {
-	return reportRunning(ctx, func(tx *gorm.DB, info *XJBAPIAsyncTaskInfo, method string, now time.Time) error {
-		if _, registered := registeredStatuses(method, step); !registered {
-			return ErrStepNotRegistered
-		}
-		return appendStep(tx, info.TaskID, info.ExecutionCount, step, stepKindBusiness, RunStatusRunning, message, now)
+	return task.report(ctx, func(tx *gorm.DB, _ time.Time) error {
+		return tx.Model(&xjb_api_async_task_model.XJBAPIAsyncTask{}).Where("task_id = ?", task.TaskID).
+			Updates(map[string]interface{}{"progress": progress, "progress_message": truncateMessage(message)}).Error
 	})
 }
 
-// ReportStepBusinessStatus 向当前业务阶段追加一个已注册的业务状态，重复状态只保留一次；message 覆盖阶段说明。
-func ReportStepBusinessStatus(ctx context.Context, businessStatus string, message string) error {
-	return reportRunning(ctx, func(tx *gorm.DB, info *XJBAPIAsyncTaskInfo, method string, now time.Time) error {
+// BeginStep 进入方法声明过的一个业务阶段，上一个阶段随之关闭。
+func (task *XJBAPIAsyncTaskHandle) BeginStep(ctx context.Context, step string, message string) error {
+	return task.report(ctx, func(tx *gorm.DB, now time.Time) error {
+		if _, declared := task.method.Step(step); !declared {
+			return ErrStepNotDeclared
+		}
+		return appendStep(tx, task.TaskID, task.ExecutionCount, step, stepKindBusiness, RunStatusRunning, message, now)
+	})
+}
+
+// ReportStatus 给当前阶段追加一个声明过的业务状态，重复上报只保留一次；message 覆盖阶段说明。
+func (task *XJBAPIAsyncTaskHandle) ReportStatus(ctx context.Context, status string, message string) error {
+	return task.report(ctx, func(tx *gorm.DB, now time.Time) error {
 		current := &xjb_api_async_task_model.XJBAPIAsyncTaskStep{}
-		err := tx.Where("task_id = ?", info.TaskID).Order("step_seq DESC").Take(current).Error
-		if err != nil {
+		if err := tx.Where("task_id = ?", task.TaskID).Order("step_seq DESC").Take(current).Error; err != nil {
 			return err
 		}
-		if current.StepKind != stepKindBusiness || current.Attempt != info.ExecutionCount || current.CompletedAt != nil {
+		if current.StepKind != stepKindBusiness || current.Attempt != task.ExecutionCount || current.CompletedAt != nil {
 			return ErrNoOpenBusinessStep
 		}
-		allowed, registered := registeredStatuses(method, current.Step)
-		if !registered {
-			return ErrStepNotRegistered
-		}
-		if !slices.Contains(allowed, businessStatus) {
-			return ErrStepBusinessStatusNotAllowed
+		if step, _ := task.method.Step(current.Step); !slices.Contains(step.Statuses, status) {
+			return ErrStatusNotDeclared
 		}
 		statuses, err := decodeStatuses(current.BusinessStatuses)
 		if err != nil {
 			return err
 		}
-		if !slices.Contains(statuses, businessStatus) {
-			statuses = append(statuses, businessStatus)
+		if !slices.Contains(statuses, status) {
+			statuses = append(statuses, status)
 		}
 		encoded, err := json.Marshal(statuses)
 		if err != nil {
@@ -136,22 +106,10 @@ func ReportStepBusinessStatus(ctx context.Context, businessStatus string, messag
 	})
 }
 
-// UpdateProgress 供异步 Execute 上报 0 到 100 的进度。
-func UpdateProgress(ctx context.Context, progress float64, message string) error {
-	if !(progress >= 0 && progress <= 100) {
-		return errors.New("invalid task progress")
-	}
-	return reportRunning(ctx, func(tx *gorm.DB, info *XJBAPIAsyncTaskInfo, _ string, _ time.Time) error {
-		return tx.Model(&xjb_api_async_task_model.XJBAPIAsyncTask{}).Where("task_id = ?", info.TaskID).
-			Updates(map[string]interface{}{"progress": progress, "progress_message": truncateMessage(message)}).Error
-	})
-}
-
-// reportRunning 锁住当前轮次的任务行再写入上报。任务已结束或已进入新轮次时返回 ErrTaskNotActive。
-func reportRunning(ctx context.Context, report func(*gorm.DB, *XJBAPIAsyncTaskInfo, string, time.Time) error) error {
-	info, ok := InfoFromContext(ctx)
-	if !ok {
-		return ErrStepNoTaskContext
+// report 锁住当前轮次的任务行再写入。任务已结束或已进入新轮次时返回 ErrTaskNotActive。
+func (task *XJBAPIAsyncTaskHandle) report(ctx context.Context, write func(tx *gorm.DB, now time.Time) error) error {
+	if task == nil {
+		return ErrNotInAsyncTask
 	}
 	db, err := xjb_api_database.GormDB(ctx)
 	if err != nil {
@@ -159,22 +117,23 @@ func reportRunning(ctx context.Context, report func(*gorm.DB, *XJBAPIAsyncTaskIn
 	}
 	now := time.Now().UTC()
 	return xjb_api_database.WriteTransaction(db, &xjb_api_async_task_model.XJBAPIAsyncTask{}, func(tx *gorm.DB) error {
-		// 先更新一次锁住任务行，再读状态。不看 RowsAffected：MySQL 在值没有变化时返回 0，同一毫秒内的两次上报会被误判为任务已结束。
+		// 先更新一次锁住任务行，再确认轮次。不看 RowsAffected：
+		// MySQL 在值没有变化时返回 0，同一毫秒内的两次上报会被误判为任务已结束。
 		current := func() *gorm.DB {
 			return tx.Model(&xjb_api_async_task_model.XJBAPIAsyncTask{}).
-				Where("task_id = ? AND run_status = ? AND execution_count = ?", info.TaskID, RunStatusRunning, info.ExecutionCount)
+				Where("task_id = ? AND run_status = ? AND execution_count = ?", task.TaskID, RunStatusRunning, task.ExecutionCount)
 		}
 		if err := current().Update("updated_at", now).Error; err != nil {
 			return err
 		}
-		var methods []string
-		if err := current().Pluck("method", &methods).Error; err != nil {
+		var active int64
+		if err := current().Count(&active).Error; err != nil {
 			return err
 		}
-		if len(methods) != 1 {
+		if active != 1 {
 			return ErrTaskNotActive
 		}
-		return report(tx, info, methods[0], now)
+		return write(tx, now)
 	})
 }
 

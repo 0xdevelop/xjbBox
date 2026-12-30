@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_async_task"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_async_task/xjb_api_async_task_model"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_config"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_model"
@@ -19,7 +18,7 @@ import (
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_database"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_error_code"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_executer"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_methods_adapter"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_method"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_user"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_user/xjb_api_user_model"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -75,20 +74,6 @@ func setupAuthTestDB(t *testing.T) {
 	if err := xjb_api_database.Set(db); err != nil {
 		t.Fatal(err)
 	}
-	xjb_api_executer.SetAsyncAccept(func(ctx context.Context, userID *string, methodName string, arguments map[string]interface{}) (interface{}, error) {
-		acceptedDB, dbErr := xjb_api_database.GormDB(ctx)
-		if dbErr != nil {
-			return nil, dbErr
-		}
-		accepted, acceptErr := xjb_api_async_task.Accept(acceptedDB, userID, methodName, arguments)
-		if errors.Is(acceptErr, xjb_api_async_task.ErrInvalidArguments) {
-			return nil, xjb_api_error_code.ErrInvalidArguments
-		}
-		return accepted, acceptErr
-	})
-	t.Cleanup(func() {
-		xjb_api_executer.SetAsyncAccept(nil)
-	})
 }
 
 func sessionContext(t *testing.T, email string) context.Context {
@@ -130,7 +115,7 @@ func TestAPIKeyLifecycleThroughTheGate(t *testing.T) {
 		t.Fatalf("token_type = %v", issued.(map[string]interface{})["token_type"])
 	}
 	record := issued.(map[string]interface{})["record"].(*XJBAPIAuthAPIKeyRecord)
-	if !strings.HasPrefix(plaintext, xjb_api_auth_session.APIKeyPrefix) || record.UserID != user.UserID || record.KeyPrefix == "" {
+	if !strings.HasPrefix(plaintext, xjb_api_auth_config.CurrentAPIKeyPrefix()) || record.UserID != user.UserID || record.KeyPrefix == "" {
 		t.Fatalf("unexpected issue result: %q %+v", plaintext, record)
 	}
 
@@ -141,13 +126,12 @@ func TestAPIKeyLifecycleThroughTheGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gate with api key header: %v", err)
 	}
-	caller, err := xjb_api_auth_session.AuthenticatedCaller(keyCtx)
+	caller, err := xjb_api_auth_session.Caller(keyCtx)
 	if err != nil || caller.UserID != user.UserID || caller.AuthSource != xjb_api_auth_session.AuthSourceAPIKey || caller.APIKeyID != record.APIKeyID {
 		t.Fatalf("caller = %+v err %v", caller, err)
 	}
-	keyUser, keySession, err := xjb_api_auth_session.AuthenticatedUser(keyCtx)
-	if err != nil || keyUser.UserID != caller.UserID || keySession != nil {
-		t.Fatalf("api key user = %+v session %v err %v", keyUser, keySession, err)
+	if caller.User == nil || caller.User.UserID != user.UserID || caller.BridgeClaims != nil {
+		t.Fatalf("api key caller carries the wrong identity: %+v", caller)
 	}
 	if _, err = xjb_api_auth_session.AuthenticateRequest(context.Background(), map[string]interface{}{"jwt_token": plaintext}); err != nil {
 		t.Fatalf("gate with api key argument: %v", err)
@@ -210,7 +194,7 @@ func TestAPIKeyLifecycleThroughTheGate(t *testing.T) {
 		t.Fatalf("revoked key must be denied, got %v", err)
 	}
 	if _, err = xjb_api_auth_session.AuthenticateRequest(
-		xjb_api_auth_session.WithBearerToken(context.Background(), "Bearer "+xjb_api_auth_session.APIKeyPrefix+"unknown"), map[string]interface{}{},
+		xjb_api_auth_session.WithBearerToken(context.Background(), "Bearer "+xjb_api_auth_config.CurrentAPIKeyPrefix()+"unknown"), map[string]interface{}{},
 	); !errors.Is(err, xjb_api_error_code.ErrPermissionDenied) {
 		t.Fatalf("unknown key must be denied, got %v", err)
 	}
@@ -254,32 +238,34 @@ func TestAPIKeyMethodAuthorizationThroughExecuter(t *testing.T) {
 	key := issued.(map[string]interface{})["api_key"].(string)
 	keyCtx := xjb_api_auth_session.WithBearerToken(context.Background(), "Bearer "+key)
 	invalidCtx := xjb_api_auth_session.WithBearerToken(context.Background(), "Bearer key_invalid")
-	xjb_api_methods_adapter.SupportedMethodsSetup()
-	t.Cleanup(xjb_api_methods_adapter.SupportedMethodsSetup)
+	xjb_api_method.Reset()
+	t.Cleanup(xjb_api_method.Reset)
 	executions := 0
-	for _, method := range []*xjb_api_methods_adapter.XJBAPIMethod{
-		{Name: "api_key_gate.public", Public: true, APIKeyAllowed: false},
-		{Name: "api_key_gate.public_allowed", Public: true, APIKeyAllowed: true},
+	for _, method := range []xjb_api_method.XJBAPIMethod{
+		{Name: "api_key_gate.public", Access: xjb_api_method.XJBAPIMethodAccessPublic},
+		{Name: "api_key_gate.public_allowed", Access: xjb_api_method.XJBAPIMethodAccessPublic},
 		{Name: "api_key_gate.jwt"},
-		{Name: "api_key_gate.allowed", Public: false, APIKeyAllowed: true},
-		{Name: "api_key_gate.async_denied", Public: false, APIKeyAllowed: false, Async: true},
-		{Name: "api_key_gate.async_allowed", Public: false, APIKeyAllowed: true, Async: true},
+		{Name: "api_key_gate.allowed", Access: xjb_api_method.XJBAPIMethodAccessAPIKey},
+		{Name: "api_key_gate.async_denied", Access: xjb_api_method.XJBAPIMethodAccessLogin, Async: true},
+		{Name: "api_key_gate.async_allowed", Access: xjb_api_method.XJBAPIMethodAccessAPIKey, Async: true},
 	} {
 		method.InputSchema = map[string]interface{}{"type": "object", "properties": map[string]interface{}{}}
-		method.Execute = func(ctx context.Context, input interface{}) (interface{}, error) {
+		method.Execute = func(ctx context.Context, input map[string]interface{}) (interface{}, error) {
 			executions++
-			if !method.Public {
-				if _, exists := input.(map[string]interface{})["jwt_token"]; exists {
+			if method.Access != xjb_api_method.XJBAPIMethodAccessPublic {
+				if _, exists := input["jwt_token"]; exists {
 					return nil, errors.New("protected Execute received a credential")
 				}
-				caller, callerErr := xjb_api_auth_session.AuthenticatedCaller(ctx)
+				caller, callerErr := xjb_api_auth_session.Caller(ctx)
 				if callerErr != nil || caller.UserID != user.UserID {
 					return nil, errors.New("protected Execute did not receive the authenticated user")
 				}
 			}
 			return "executed", nil
 		}
-		xjb_api_methods_adapter.AddMethod(method)
+		if err := xjb_api_method.Register(method); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, test := range []struct {
 		name    string
@@ -288,7 +274,7 @@ func TestAPIKeyMethodAuthorizationThroughExecuter(t *testing.T) {
 		allowed bool
 	}{
 		{"public ignores invalid key", invalidCtx, "api_key_gate.public", true},
-		{"public ignores APIKeyAllowed", invalidCtx, "api_key_gate.public_allowed", true},
+		{"second public method ignores invalid key", invalidCtx, "api_key_gate.public_allowed", true},
 		{"public needs no credential", context.Background(), "api_key_gate.public", true},
 		{"JWT accepts default false", jwtCtx, "api_key_gate.jwt", true},
 		{"JWT accepts true", jwtCtx, "api_key_gate.allowed", true},
@@ -353,18 +339,20 @@ func TestAPIKeyMethodAuthorizationThroughExecuter(t *testing.T) {
 	}
 	disabled := false
 	xjb_api_auth_config.CurrentCfgAuth.Enabled = &disabled
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
-		Name: "api_key_gate.disabled", Public: false, APIKeyAllowed: false,
+	if err := xjb_api_method.Register(xjb_api_method.XJBAPIMethod{
+		Name: "api_key_gate.disabled", Access: xjb_api_method.XJBAPIMethodAccessLogin,
 		InputSchema: map[string]interface{}{"type": "object", "properties": map[string]interface{}{}},
-		Execute: func(ctx context.Context, input interface{}) (interface{}, error) {
-			_, callerErr := xjb_api_auth_session.AuthenticatedCaller(ctx)
-			_, hasToken := input.(map[string]interface{})["jwt_token"]
+		Execute: func(ctx context.Context, input map[string]interface{}) (interface{}, error) {
+			_, callerErr := xjb_api_auth_session.Caller(ctx)
+			_, hasToken := input["jwt_token"]
 			if callerErr == nil || hasToken {
 				return nil, errors.New("disabled gate fabricated identity or retained credential")
 			}
 			return "executed", nil
 		},
-	})
+	}); err != nil {
+		panic(err)
+	}
 	result, err = xjb_api_executer.APIExecuter(context.Background(), "tools/call", map[string]interface{}{
 		"name": "api_key_gate.disabled", "arguments": map[string]interface{}{"jwt_token": "invalid"},
 	}, "")

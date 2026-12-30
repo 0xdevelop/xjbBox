@@ -42,8 +42,8 @@ func runConcurrentUsers(t *testing.T, db *gorm.DB) {
 	const users, jobs = 24, 4
 	const hashSecret = "sdk-test-verification-hash-secret-value"
 	port, interval := freePorts(t, 1)[0], 60
-	options := asyncOptions(db, port, asyncMethod("host.job", func(ctx context.Context, _ interface{}) (interface{}, error) {
-		return "ok", UpdateAsyncTaskProgress(ctx, 50, "half")
+	options := asyncOptions(db, port, asyncMethod("host.job", func(ctx context.Context, _ map[string]interface{}) (interface{}, error) {
+		return "ok", AsyncTask(ctx).UpdateProgress(ctx, 50, "half")
 	}))
 	options.Auth.Verification = &XJBAPIAuthConfigVerification{
 		CodeTTLSeconds: 600, MaxAttempts: 3, SendIntervalSeconds: &interval, HourlySendLimit: 5, CodeHashSecret: hashSecret,

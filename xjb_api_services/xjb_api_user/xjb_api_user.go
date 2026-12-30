@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_user/xjb_api_user_model"
 	"github.com/google/uuid"
@@ -16,6 +17,7 @@ import (
 var (
 	ErrInvalidCredentials = errors.New("invalid user credentials")
 	ErrInvalidUserName    = errors.New("invalid user name")
+	ErrInvalidNickName    = errors.New("invalid nick name")
 
 	userNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{2,31}$`)
 )
@@ -54,6 +56,22 @@ func Create(tx *gorm.DB, userName string, email string, password string, emailVe
 		EmailVerifiedAt: &emailVerifiedAt,
 	}
 	if err = tx.Create(record).Error; err != nil {
+		return nil, err
+	}
+	return record, nil
+}
+
+// ChangeNickName 修改昵称并返回最新的用户记录。昵称最长 32 个字符。
+func ChangeNickName(db *gorm.DB, userID string, rawNickName string) (*xjb_api_user_model.XJBAPIUser, error) {
+	nickName := strings.TrimSpace(rawNickName)
+	if nickName == "" || utf8.RuneCountInString(nickName) > 32 {
+		return nil, ErrInvalidNickName
+	}
+	record, err := FindByUserID(db, userID)
+	if err != nil {
+		return nil, err
+	}
+	if err = db.Model(record).Update("nick_name", nickName).Error; err != nil {
 		return nil, err
 	}
 	return record, nil

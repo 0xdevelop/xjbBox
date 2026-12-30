@@ -19,7 +19,7 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	APIService_Call_FullMethodName = "/project_template_go.api.v1.APIService/Call"
+	APIService_Call_FullMethodName = "/xjb_api.v1.APIService/Call"
 )
 
 // APIServiceClient is the client API for APIService service.
@@ -108,7 +108,7 @@ func _APIService_Call_Handler(srv interface{}, ctx context.Context, dec func(int
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var APIService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "project_template_go.api.v1.APIService",
+	ServiceName: "xjb_api.v1.APIService",
 	HandlerType: (*APIServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{

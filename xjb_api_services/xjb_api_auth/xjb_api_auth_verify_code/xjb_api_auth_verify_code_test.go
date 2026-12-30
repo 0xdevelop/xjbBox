@@ -23,7 +23,7 @@ import (
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_database"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_error_code"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_jsonRPC/xjb_api_jsonRPC_handler"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_methods_adapter"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_method"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_user/xjb_api_user_model"
 	"github.com/resend/resend-go/v4"
 	"gorm.io/driver/sqlite"
@@ -188,7 +188,7 @@ func TestGeneratedCodeAlwaysInfoLoggedAndEmailRemainsIndependent(t *testing.T) {
 					t.Fatal("stored hash does not match INFO code")
 				}
 				result, ok := response.(map[string]interface{})
-				if !ok || result["sent"] != (tc.wantCalls == 1) || result["code_logged"] != true {
+				if !ok || result["sent"] != (tc.wantCalls == 1) {
 					t.Fatal("API does not distinguish logging from mail acknowledgement")
 				}
 				if _, ok = result["verify_code"]; ok {
@@ -254,7 +254,7 @@ func TestSQLiteRequestInfoCaptureVerifyRegisterAndRejectDuplicate(t *testing.T) 
 func TestRejectedRequestsDoNotInventCodeLogs(t *testing.T) {
 	t.Run("malformed", func(t *testing.T) {
 		f := newDeliveryFixture(t, nil)
-		for _, input := range []interface{}{nil, map[string]interface{}{}, map[string]interface{}{"email": "invalid"}, map[string]interface{}{"email": "a<>@example.invalid"}, map[string]interface{}{"email": "fixture@example.invalid", "unknown": true}} {
+		for _, input := range []map[string]interface{}{nil, {}, {"email": "invalid"}, {"email": "a<>@example.invalid"}, {"email": "fixture@example.invalid", "unknown": true}} {
 			if _, err := VerificationCodeEmailSend(context.Background(), input); err == nil {
 				t.Fatal("bad input accepted")
 			}
@@ -410,20 +410,16 @@ func TestIsolatedHTTPVerificationWorkflows(t *testing.T) {
 			if name == "email_failure" {
 				f.providerError = errors.New("fixture provider failure")
 			}
-			previousMethods := xjb_api_methods_adapter.Methods()
 			previousAPI := xjb_api_config.CurrentApiCfg
 			t.Cleanup(func() {
-				xjb_api_methods_adapter.SupportedMethodsSetup()
-				for i := range previousMethods {
-					method := previousMethods[i]
-					xjb_api_methods_adapter.AddMethod(&method)
-				}
+				xjb_api_method.Reset()
 				xjb_api_config.CurrentApiCfg = previousAPI
 			})
 			xjb_api_config.CurrentApiCfg = &xjb_api_config.XJBAPIConfig{NeedEncryption: false}
-			xjb_api_methods_adapter.SupportedMethodsSetup()
-			LoadAPIMethods()
-			xjb_api_auth_register.LoadAPIMethods()
+			xjb_api_method.Reset()
+			if err := xjb_api_method.Register(append(APIMethods(), xjb_api_auth_register.APIMethods()...)...); err != nil {
+				t.Fatal(err)
+			}
 			// Explicitly synchronize captured test evidence across the HTTP server/client goroutines.
 			var state sync.Mutex
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -436,7 +432,6 @@ func TestIsolatedHTTPVerificationWorkflows(t *testing.T) {
 			client.Timeout = 5 * time.Second
 			type responseData struct {
 				Sent       *bool           `json:"sent"`
-				CodeLogged bool            `json:"code_logged"`
 				DeliveryID string          `json:"delivery_id"`
 				ErrorCode  int             `json:"error_code"`
 				Verified   bool            `json:"verified"`
@@ -492,7 +487,7 @@ func TestIsolatedHTTPVerificationWorkflows(t *testing.T) {
 					t.Fatal("HTTP accepted failed-email code")
 				}
 			} else {
-				if failed || sendResult.Sent == nil || *sendResult.Sent != (name == "email_success") || !sendResult.CodeLogged || sendResult.DeliveryID == "" {
+				if failed || sendResult.Sent == nil || *sendResult.Sent != (name == "email_success") || sendResult.DeliveryID == "" {
 					t.Fatal("HTTP logging/mail response semantics incorrect")
 				}
 				if failed, _ := invoke(MethodVerificationCodeCheckEmail, map[string]interface{}{"email": email, "verify_code": code}); failed {

@@ -19,7 +19,7 @@ func TestTableNamesAreStable(t *testing.T) {
 	if err := StartAPIServices(XJBAPIOptions{ServerName: "tables", API: &XJBAPIConfig{}, DB: db}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(StopApiServices)
+	t.Cleanup(StopAPIServices)
 	assertTables(t, db, "async_task_steps", "async_tasks", "auth_api_keys", "auth_sessions", "auth_verify_codes", "users")
 }
 
@@ -30,7 +30,7 @@ func TestTablePrefixOfTheHostIsKept(t *testing.T) {
 	if err := StartAPIServices(XJBAPIOptions{ServerName: "tables", API: &XJBAPIConfig{}, DB: db}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(StopApiServices)
+	t.Cleanup(StopAPIServices)
 	assertTables(t, db, "api_async_task_steps", "api_async_tasks", "api_auth_api_keys", "api_auth_sessions", "api_auth_verify_codes", "api_users")
 }
 
