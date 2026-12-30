@@ -46,13 +46,7 @@ const (
 
 // Setup 校验并启用鉴权配置。bridge 形态在这里加载 IdP 公钥，失败即返回，不留到首个请求。
 func Setup(config *XJBAPIAuthConfig) error {
-	if err := xjb_api_auth_config.ValidateVerificationAliases(config); err != nil {
-		return err
-	}
-	if err := xjb_api_auth_config.ValidateEmailSelection(config); err != nil {
-		return err
-	}
-	if err := xjb_api_auth_config.ValidateAPIKeyPrefix(config); err != nil {
+	if err := config.Validate(); err != nil {
 		return err
 	}
 	xjb_api_auth_config.CurrentCfgAuth = config

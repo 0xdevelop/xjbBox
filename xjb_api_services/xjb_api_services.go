@@ -208,6 +208,17 @@ func Methods(options XJBAPIOptions) XJBAPIMethods {
 	return slices.Concat(xjb_api_auth.APIMethods(options.Auth), xjb_api_async_task.APIMethods(), options.Methods)
 }
 
+// CommonErrors 返回 SDK 会使用的全部业务错误，供生成文档。宿主自己的错误码请从 20000 开始。
+func CommonErrors() []*XJBAPIError {
+	return []*XJBAPIError{
+		xjb_api_error_code.ErrMethodNotFound,
+		xjb_api_error_code.ErrMethodNotSupported,
+		xjb_api_error_code.ErrInvalidArguments,
+		xjb_api_error_code.ErrPermissionDenied,
+		xjb_api_error_code.ErrVerifyCodeDeliveryFailed,
+	}
+}
+
 // Call 在进程内调用方法，供桌面界面等同进程使用，鉴权和执行与走协议时完全相同。
 // 受保护的方法把凭证放在 arguments["jwt_token"]。
 func Call(ctx context.Context, name string, arguments map[string]interface{}) (interface{}, error) {

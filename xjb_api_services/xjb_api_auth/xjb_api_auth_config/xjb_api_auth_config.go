@@ -80,6 +80,21 @@ type XJBAPIAuthConfigSession struct {
 	RefreshTokenTTLSeconds int    `yaml:"refresh_token_ttl_seconds" json:"refresh_token_ttl_seconds" toml:"refresh_token_ttl_seconds"`
 }
 
+// Validate 检查鉴权配置里能在启动前发现的错误，宿主可以在加载配置时调用。启动服务时也会执行。
+// 邮件没有配齐只记日志提示，不算错误。
+func (config *XJBAPIAuthConfig) Validate() error {
+	if _, err := AuthTypeOf(config); err != nil {
+		return err
+	}
+	if err := ValidateVerificationAliases(config); err != nil {
+		return err
+	}
+	if err := ValidateEmailSelection(config); err != nil {
+		return err
+	}
+	return ValidateAPIKeyPrefix(config)
+}
+
 // AuthGateEnabled 统一准入门禁是否启用：配置段或 enabled 键缺席一律按启用处理（fail-closed），
 // 只有显式 enabled: false 才放行门禁——放行不提供身份，依赖调用方身份的方法照常拒绝。
 func AuthGateEnabled() bool {
