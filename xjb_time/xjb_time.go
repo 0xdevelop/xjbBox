@@ -6,6 +6,7 @@ package xjb_time
 import (
 	"fmt"
 	"time"
+	_ "time/tzdata" // Windows 和精简镜像没有系统时区库，内置后北京时间换算才可用
 )
 
 // XJBToolsTimeGetCurrentTimeWithUTC	时间字符串 转 UTC时间

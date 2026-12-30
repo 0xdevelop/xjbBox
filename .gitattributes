@@ -1,0 +1,2 @@
+# 脚本在 Windows 检出时保持 LF，否则在 bash 里无法执行
+*.sh text eol=lf

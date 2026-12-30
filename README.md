@@ -53,6 +53,8 @@ export PATH=$MUSL_CROSS_ROOT/bin:$PATH
 
 MySQL、PostgreSQL、SQLite 使用 GORM：`New(cfg)` 创建独立实例，`Instance().OpenWithConfig(cfg)` 打开默认单例，`Close()` 关闭连接池。
 
+需要在 MySQL、SQLite、PostgreSQL 之间切换时用 [xjb_storage](./xjb_storage)：`New(xjb_storage.XJBStorageDBTypeMysql, cfg)` 传入数据库类型枚举，业务代码只用 `DB(ctx)`，换库只改这一个值。传 `XJBStorageDBTypeUnknown` 时由配置里的 `primary` 决定。判断唯一键冲突用 [xjb_orm_error](./xjb_orm/xjb_orm_error) 的 `IsDuplicateKey`，三种库通用。示例见 [xjb_storage_example_test.go](./xjb_storage/xjb_storage_example_test.go)。
+
 Redis 使用 `New(cfg, prefix)` 创建独立实例，`SetupRedisConnection(cfg, prefix)` 初始化默认实例。
 
 驱动、配置和连接池由 xjbBox 统一提供。项目复用 SDK 配置，启用开关由项目管理，已有配置键名保留原映射。
@@ -74,9 +76,11 @@ SQL 默认按需建连，不限制总数；显式配置的连接上限仍生效�
 - ✅ [PostgreSQL](./xjb_orm/xjb_orm_postgres)（GORM）
 - ✅ [SQLite](./xjb_orm/xjb_orm_sqlite)（GORM）
 - ✅ [Redis](./xjb_redis)
+- ✅ [统一存储](./xjb_storage)：初始化时传枚举选择 MySQL、SQLite 或 PostgreSQL
 - ✅ 对象存储：AWS S3、阿里云 OSS
 - ✅ 日志分片、异步写入
 - ✅ HTTP 请求
+- ✅ [API 服务](./xjb_api_services)：一套方法同时提供 JSON-RPC、MCP、WebSocket、gRPC，含鉴权和异步任务
 - ✅ SSH 客户端、SCP 文件传输
 - ✅ 加密、解密
 - ✅ Excel 创建、写入

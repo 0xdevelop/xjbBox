@@ -3,6 +3,7 @@ package xjb_orm_mysql
 import (
 	"fmt"
 	"time"
+	_ "time/tzdata" // Windows 和精简镜像没有系统时区库
 
 	"github.com/0xdevelop/xjbBox/xjb_orm/xjb_orm_config"
 	sqldriver "github.com/go-sql-driver/mysql"
@@ -80,7 +81,6 @@ func (cfg *XJBORMMysqlConfig) poolParams() (maxOpen int, maxIdle int, idleTime t
 
 // mysqlTimeZoneLocation XJBORMTimeZone 到 *time.Location 的映射。
 // XJBORMTimeZone.String() 产出的是 DSN 转义形式(Asia%2FShanghai)，不能直接喂 time.LoadLocation。
-// 宿主缺 tzdata 时返回 error，不静默退回 UTC——时区错位比连不上更难查。
 func mysqlTimeZoneLocation(timeZone xjb_orm_config.XJBORMTimeZone) (*time.Location, error) {
 	switch timeZone {
 	case xjb_orm_config.XJBORMTimeZoneShangHai:

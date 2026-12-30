@@ -1,0 +1,47 @@
+package xjb_api_executer
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config"
+)
+
+func normalizeArguments(arguments interface{}, encryptionKey string) (map[string]interface{}, error) {
+	if xjb_api_config.CurrentApiCfg == nil || !xjb_api_config.CurrentApiCfg.NeedEncryption {
+		if arguments == nil {
+			return map[string]interface{}{}, nil
+		}
+		params, paramsOK := arguments.(map[string]interface{})
+		if !paramsOK {
+			return nil, invalidArgumentsError(
+				"arguments must be an object when need_encryption is false",
+			)
+		}
+		return params, nil
+	}
+
+	encrypted, encryptedOK := arguments.(string)
+	if !encryptedOK || encrypted == "" {
+		return nil, invalidArgumentsError(
+			"arguments must be an encrypted string when need_encryption is true",
+		)
+	}
+
+	decrypted := decryptText(encrypted, encryptionKey)
+	var params map[string]interface{}
+	if err := json.Unmarshal([]byte(decrypted), &params); err != nil {
+		return nil, invalidArgumentsError(fmt.Sprintf(
+			"arguments decrypt result must be a JSON object: %v",
+			err,
+		))
+	}
+	if params == nil {
+		params = map[string]interface{}{}
+	}
+	return params, nil
+}
+
+func invalidArgumentsError(message string) error {
+	return fmt.Errorf("%w: %s", ErrInvalidArguments, message)
+}
