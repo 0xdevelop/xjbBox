@@ -46,7 +46,25 @@ api.StartAPIServices(api.XJBAPIOptions{
 | 知道是谁在调用 | `api.Caller(ctx)`，同步和异步通用 |
 | 返回业务失败 | `&api.XJBAPIError{Code: 20001, Message: "…"}`；其他 error 都按内部故障处理 |
 | 上报进度 | `api.AsyncTask(ctx).UpdateProgress(ctx, 50, "…")` |
+| 所有方法执行完统一做点事 | `BeforeReturn` 回调，见下 |
 | 桌面界面在进程内调用 | `api.Call(ctx, "order.get", arguments)` |
+
+### 返回之前的统一回调
+
+审计、计费、统一改写结果这类对所有方法都要做的事，写在 `BeforeReturn` 里，内置方法和自己的方法、同步和异步都会经过：
+
+```go
+BeforeReturn: func(ctx context.Context, result api.XJBAPIMethodResult) (interface{}, error) {
+    if caller, err := api.Caller(ctx); err == nil {
+        audit.Record(caller.UserID, result.Method, result.Elapsed, result.Err)
+    }
+    return result.Value, result.Err // 返回什么，调用方就收到什么
+},
+```
+
+它在鉴权通过、方法执行完之后调用，所以不用再判断权限。`auth.*` 方法的参数和结果含密码、令牌，不要整体写日志。
+
+### 分包与数值
 
 方法多了以后按业务分包，每个包提供自己的 `APIMethods() []api.XJBAPIMethod`，由父包用 `slices.Concat` 汇总后传给 `Methods`。
 
@@ -76,15 +94,18 @@ db, err := storage.DB(ctx)                                                   // 
 
 ```mermaid
 flowchart LR
-    A[JSON-RPC / MCP / WebSocket / gRPC] -->|只解析协议外壳| B[APIExecuter]
-    B --> C{公开方法？}
-    C -- 否 --> D[鉴权：JWT 或 API key]
-    C -- 是 --> E{Async?}
+    A[JSON-RPC / MCP / WebSocket / gRPC] -->|只解析协议外壳| B[统一处理权限]
+    B -->|公开方法| E[统一执行层]
+    B -->|JWT| C[账户体系校验]
+    B -->|API key| D[API key 体系校验]
+    C --> E
     D --> E
-    E -- 否 --> F[执行并返回结果]
-    E -- 是 --> G[写入任务，返回 task_id]
-    G --> H[后台执行，task.get 查询]
+    E --> F[内置方法 / 宿主方法]
+    F --> G[BeforeReturn 回调]
+    G --> H[返回结果]
 ```
+
+异步方法在统一执行层先写入任务并返回 `task_id`，方法和回调在后台执行，结果用 `task.get` 查询。
 
 四种协议的字段编排都以 MCP `2026-07-28` 的 `tools/call` 和 `CallToolResult` 为准，同一次调用返回的 `result` 逐字段相同：
 

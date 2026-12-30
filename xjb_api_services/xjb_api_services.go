@@ -51,9 +51,10 @@ type (
 
 // 方法、业务错误与异步任务。
 type (
-	XJBAPIMethod     = xjb_api_method.XJBAPIMethod
-	XJBAPIMethodStep = xjb_api_method.XJBAPIMethodStep
-	XJBAPIMethods    = xjb_api_method.XJBAPIMethods
+	XJBAPIMethod       = xjb_api_method.XJBAPIMethod
+	XJBAPIMethodStep   = xjb_api_method.XJBAPIMethodStep
+	XJBAPIMethods      = xjb_api_method.XJBAPIMethods
+	XJBAPIMethodResult = xjb_api_method.XJBAPIMethodResult
 	// XJBAPIError 是业务失败。Execute 返回它时，调用方收到 isError=true 和其中的错误码；
 	// 返回其他 error 一律按内部错误处理，原因只进服务日志。
 	XJBAPIError           = xjb_api_error_code.XJBAPIError
@@ -93,6 +94,11 @@ type XJBAPIOptions struct {
 	AsyncTask     *XJBAPIAsyncTaskConfig
 	DB            *gorm.DB
 	Methods       []XJBAPIMethod
+
+	// BeforeReturn 是宿主的统一扩展点，可以不设。每个方法（含内置）通过鉴权并执行完之后、结果返回之前调用，
+	// 异步方法在后台执行完、结果入库之前调用。它的返回值就是最终结果，不改结果就原样返回 result.Value 和 result.Err。
+	// 鉴权没通过的调用和 panic 不会到这里。会被并发调用。
+	BeforeReturn func(ctx context.Context, result XJBAPIMethodResult) (interface{}, error)
 }
 
 var (
@@ -139,7 +145,7 @@ func start(options XJBAPIOptions) error {
 	if err := options.DB.AutoMigrate(append(xjb_api_auth.Models(options.Auth), xjb_api_async_task.Models()...)...); err != nil {
 		return err
 	}
-	if err := xjb_api_method.Register(Methods(options)...); err != nil {
+	if err := xjb_api_method.Register(xjb_api_method.WithBeforeReturn(Methods(options), options.BeforeReturn)...); err != nil {
 		return err
 	}
 	xjb_api_config.CurrentApiCfg = options.API
