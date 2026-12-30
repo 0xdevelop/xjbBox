@@ -160,6 +160,12 @@ flowchart LR
 
 改动涉及数据库事务时，先读后写的事务统一用 `xjb_api_database.WriteTransaction`，它处理了 SQLite 锁升级失败和 MySQL 间隙锁死锁。并发测试默认只跑 SQLite，设 `XJB_API_TEST_MYSQL_DSN` 指向一个空库后会加跑 MySQL。
 
+`TestCallCube` 用“调用方 × 并发调用 × 轮次”的立方体检查身份、参数、响应、写入和任务不串、不丢、不重。缺省边长 8；改动并发、鉴权或任务相关代码后，用下面的命令跑满一百万次，`GOMAXPROCS` 可以限制占用：
+
+```bash
+GOMAXPROCS=5 XJB_API_TEST_CUBE=100 go test ./xjb_api_services -run TestCallCube -v -timeout 30m
+```
+
 内置方法和宿主方法是同一个类型、走同一次注册。新增业务不需要改这里的任何包。gRPC 生成文件只能用 `xjb_api_grpc/gen_proto.sh` 生成，手改会让引用方启动即崩溃。
 
 ## 平台
