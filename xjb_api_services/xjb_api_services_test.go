@@ -50,7 +50,7 @@ func TestStartAPIServicesServesBuiltinAndExtensionMethods(t *testing.T) {
 func TestStartAPIServicesReusesProtectedExtensionMethod(t *testing.T) {
 	db := openSDKTestDB(t)
 	ports := freePorts(t, 1)
-	method := &Method{
+	method := &XJBAPIMethod{
 		Name:   "host.protected",
 		Public: false,
 		InputSchema: map[string]interface{}{
@@ -61,14 +61,14 @@ func TestStartAPIServicesReusesProtectedExtensionMethod(t *testing.T) {
 			return "protected", nil
 		},
 	}
-	options := Options{
+	options := XJBAPIOptions{
 		ServerName:    "sdk-test",
 		ServerVersion: "v0.0.1",
-		API: &ApiConfig{
-			APICfgJsonRPC: &APIConfigJsonRPC{Enabled: true, BindAddress: "127.0.0.1", Port: ports[0]},
+		API: &XJBAPIConfig{
+			APICfgJsonRPC: &XJBAPIConfigJsonRPC{Enabled: true, BindAddress: "127.0.0.1", Port: ports[0]},
 		},
 		DB:               db,
-		ExtensionMethods: func() []*Method { return []*Method{method} },
+		ExtensionMethods: func() []*XJBAPIMethod { return []*XJBAPIMethod{method} },
 	}
 	if err := StartAPIServices(options); err != nil {
 		t.Fatalf("start: %v", err)
@@ -85,11 +85,11 @@ func TestStartAPIServicesReusesProtectedExtensionMethod(t *testing.T) {
 
 func TestStartAPIServicesRejectsUnsupportedAuthType(t *testing.T) {
 	db := openSDKTestDB(t)
-	err := StartAPIServices(Options{
+	err := StartAPIServices(XJBAPIOptions{
 		ServerName:    "sdk-test",
 		ServerVersion: "v0.0.1",
-		API:           &ApiConfig{},
-		Auth:          &AuthConfig{AuthType: "unknown"},
+		API:           &XJBAPIConfig{},
+		Auth:          &XJBAPIAuthConfig{AuthType: "unknown"},
 		DB:            db,
 	})
 	if err == nil || err.Error() != "unsupported auth type" {
@@ -100,14 +100,14 @@ func TestStartAPIServicesRejectsUnsupportedAuthType(t *testing.T) {
 func TestProtectedExtensionMethodRequiresCredential(t *testing.T) {
 	db := openSDKTestDB(t)
 	ports := freePorts(t, 1)
-	options := Options{
+	options := XJBAPIOptions{
 		ServerName:    "sdk-test",
 		ServerVersion: "v0.0.1",
-		API: &ApiConfig{
-			APICfgJsonRPC: &APIConfigJsonRPC{Enabled: true, BindAddress: "127.0.0.1", Port: ports[0]},
+		API: &XJBAPIConfig{
+			APICfgJsonRPC: &XJBAPIConfigJsonRPC{Enabled: true, BindAddress: "127.0.0.1", Port: ports[0]},
 		},
-		Auth: &AuthConfig{
-			Session: &SessionConfig{
+		Auth: &XJBAPIAuthConfig{
+			Session: &XJBAPIAuthConfigSession{
 				JWTSigningSecret:       "sdk-test-jwt-signing-secret-value",
 				Issuer:                 "sdk-test",
 				Audience:               "sdk-test-client",
@@ -116,8 +116,8 @@ func TestProtectedExtensionMethodRequiresCredential(t *testing.T) {
 			},
 		},
 		DB: db,
-		ExtensionMethods: func() []*Method {
-			return []*Method{{
+		ExtensionMethods: func() []*XJBAPIMethod {
+			return []*XJBAPIMethod{{
 				Name:   "host.whoami",
 				Public: false,
 				InputSchema: map[string]interface{}{
@@ -172,10 +172,10 @@ func TestProtectedExtensionMethodRequiresCredential(t *testing.T) {
 }
 
 func TestStartAPIServicesRejectsMissingDatabase(t *testing.T) {
-	err := StartAPIServices(Options{
+	err := StartAPIServices(XJBAPIOptions{
 		ServerName:    "sdk-test",
 		ServerVersion: "v0.0.1",
-		API:           &ApiConfig{},
+		API:           &XJBAPIConfig{},
 	})
 	if err == nil || err.Error() != "api database is required" {
 		t.Fatalf("missing database was not rejected: %v", err)
@@ -204,19 +204,19 @@ func TestStartAPIServicesCleansUpAfterListenFailure(t *testing.T) {
 	assertJSONRPCTestMethod(t, ports[0])
 }
 
-func testOptions(db *gorm.DB, ports []int) Options {
-	return Options{
+func testOptions(db *gorm.DB, ports []int) XJBAPIOptions {
+	return XJBAPIOptions{
 		ServerName:    "sdk-test",
 		ServerVersion: "v0.0.1",
-		API: &ApiConfig{
-			APICfgJsonRPC:   &APIConfigJsonRPC{Enabled: true, BindAddress: "127.0.0.1", Port: ports[0]},
-			APICfgMCP:       &APIConfigMCP{Enabled: true, BindAddress: "127.0.0.1", Port: ports[1], MCPTransportType: MCPTransportTypeStreamableHTTP},
-			APICfgWebSocket: &APIConfigWebSocket{Enabled: true, BindAddress: "127.0.0.1", Port: ports[2]},
-			APICfgGRPC:      &APIConfigGRPC{Enabled: true, BindAddress: "127.0.0.1", Port: ports[3]},
+		API: &XJBAPIConfig{
+			APICfgJsonRPC:   &XJBAPIConfigJsonRPC{Enabled: true, BindAddress: "127.0.0.1", Port: ports[0]},
+			APICfgMCP:       &XJBAPIConfigMCP{Enabled: true, BindAddress: "127.0.0.1", Port: ports[1], MCPTransportType: MCPTransportTypeStreamableHTTP},
+			APICfgWebSocket: &XJBAPIConfigWebSocket{Enabled: true, BindAddress: "127.0.0.1", Port: ports[2]},
+			APICfgGRPC:      &XJBAPIConfigGRPC{Enabled: true, BindAddress: "127.0.0.1", Port: ports[3]},
 		},
 		DB: db,
-		ExtensionMethods: func() []*Method {
-			return []*Method{{
+		ExtensionMethods: func() []*XJBAPIMethod {
+			return []*XJBAPIMethod{{
 				Name:        "test",
 				Description: "检查统一 API 调用链是否可用",
 				Public:      true,

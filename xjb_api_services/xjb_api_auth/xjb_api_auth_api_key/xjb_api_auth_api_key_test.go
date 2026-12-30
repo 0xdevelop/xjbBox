@@ -49,8 +49,8 @@ func openAuthTestDB(t *testing.T, fileName string) *gorm.DB {
 func setupAuthTestDB(t *testing.T) {
 	t.Helper()
 	previousAuth := xjb_api_auth_config.CurrentCfgAuth
-	xjb_api_auth_config.CurrentCfgAuth = &xjb_api_auth_config.AuthConfig{
-		Session: &xjb_api_auth_config.SessionConfig{
+	xjb_api_auth_config.CurrentCfgAuth = &xjb_api_auth_config.XJBAPIAuthConfig{
+		Session: &xjb_api_auth_config.XJBAPIAuthConfigSession{
 			JWTSigningSecret:       "test-only-signing-secret-at-least-32-bytes",
 			Issuer:                 "test_api_services",
 			Audience:               "test_api_services-client",
@@ -63,12 +63,12 @@ func setupAuthTestDB(t *testing.T) {
 	})
 	db := openAuthTestDB(t, "api_key.db")
 	if err := db.AutoMigrate(
-		&xjb_api_user_model.User{},
-		&xjb_api_auth_model.AuthVerifyCode{},
-		&xjb_api_auth_model.AuthSession{},
-		&xjb_api_auth_model.AuthAPIKey{},
-		&xjb_api_async_task_model.AsyncTask{},
-		&xjb_api_async_task_model.AsyncTaskStep{},
+		&xjb_api_user_model.XJBAPIUser{},
+		&xjb_api_auth_model.XJBAPIAuthVerifyCode{},
+		&xjb_api_auth_model.XJBAPIAuthSession{},
+		&xjb_api_auth_model.XJBAPIAuthAPIKey{},
+		&xjb_api_async_task_model.XJBAPIAsyncTask{},
+		&xjb_api_async_task_model.XJBAPIAsyncTaskStep{},
 	); err != nil {
 		t.Fatalf("AutoMigrate: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestAPIKeyLifecycleThroughTheGate(t *testing.T) {
 	if issued.(map[string]interface{})["token_type"] != "Bearer" {
 		t.Fatalf("token_type = %v", issued.(map[string]interface{})["token_type"])
 	}
-	record := issued.(map[string]interface{})["record"].(*APIKeyRecord)
+	record := issued.(map[string]interface{})["record"].(*XJBAPIAuthAPIKeyRecord)
 	if !strings.HasPrefix(plaintext, xjb_api_auth_session.APIKeyPrefix) || record.UserID != user.UserID || record.KeyPrefix == "" {
 		t.Fatalf("unexpected issue result: %q %+v", plaintext, record)
 	}
@@ -188,7 +188,7 @@ func TestAPIKeyLifecycleThroughTheGate(t *testing.T) {
 		t.Fatalf("api key must not delete keys, got %v", err)
 	}
 	listed, err := AuthAPIKeyList(keyCtx, map[string]interface{}{})
-	if err != nil || len(listed.([]*APIKeyRecord)) != 1 {
+	if err != nil || len(listed.([]*XJBAPIAuthAPIKeyRecord)) != 1 {
 		t.Fatalf("list = %#v err %v", listed, err)
 	}
 	if _, err = AuthAPIKeyDelete(sessionCtx, map[string]interface{}{"api_key_id": record.APIKeyID}); !errors.Is(err, xjb_api_error_code.ErrInvalidArguments) {
@@ -201,7 +201,7 @@ func TestAPIKeyLifecycleThroughTheGate(t *testing.T) {
 		t.Fatalf("other user must not revoke, got %v", err)
 	}
 	revoked, err := AuthAPIKeyRevoke(sessionCtx, map[string]interface{}{"api_key_id": record.APIKeyID})
-	if err != nil || revoked.(*APIKeyRecord).RevokedAt == nil {
+	if err != nil || revoked.(*XJBAPIAuthAPIKeyRecord).RevokedAt == nil {
 		t.Fatalf("revoke = %+v err %v", revoked, err)
 	}
 	if _, err = xjb_api_auth_session.AuthenticateRequest(
@@ -218,14 +218,14 @@ func TestAPIKeyLifecycleThroughTheGate(t *testing.T) {
 		t.Fatalf("other user must not delete, got %v", err)
 	}
 	deleted, err := AuthAPIKeyDelete(sessionCtx, map[string]interface{}{"api_key_id": record.APIKeyID})
-	if err != nil || deleted.(*APIKeyRecord).APIKeyID != record.APIKeyID {
+	if err != nil || deleted.(*XJBAPIAuthAPIKeyRecord).APIKeyID != record.APIKeyID {
 		t.Fatalf("delete = %+v err %v", deleted, err)
 	}
 	listed, err = AuthAPIKeyList(sessionCtx, map[string]interface{}{})
-	if err != nil || len(listed.([]*APIKeyRecord)) != 0 {
+	if err != nil || len(listed.([]*XJBAPIAuthAPIKeyRecord)) != 0 {
 		t.Fatalf("deleted key must leave the list: %#v err %v", listed, err)
 	}
-	var kept xjb_api_auth_model.AuthAPIKey
+	var kept xjb_api_auth_model.XJBAPIAuthAPIKey
 	if err = gdb.Unscoped().Where("api_key_id = ?", record.APIKeyID).Take(&kept).Error; err != nil || kept.DeletedAt.Time.IsZero() || kept.RevokedAt == nil || kept.KeyHash == "" {
 		t.Fatalf("delete must be a soft delete of the revoked row: %+v err %v", kept, err)
 	}
@@ -257,7 +257,7 @@ func TestAPIKeyMethodAuthorizationThroughExecuter(t *testing.T) {
 	xjb_api_methods_adapter.SupportedMethodsSetup()
 	t.Cleanup(xjb_api_methods_adapter.SupportedMethodsSetup)
 	executions := 0
-	for _, method := range []*xjb_api_methods_adapter.SupportedMethod{
+	for _, method := range []*xjb_api_methods_adapter.XJBAPIMethod{
 		{Name: "api_key_gate.public", Public: true, APIKeyAllowed: false},
 		{Name: "api_key_gate.public_allowed", Public: true, APIKeyAllowed: true},
 		{Name: "api_key_gate.jwt"},
@@ -315,7 +315,7 @@ func TestAPIKeyMethodAuthorizationThroughExecuter(t *testing.T) {
 		})
 	}
 	var tasks int64
-	if err = db.Model(&xjb_api_async_task_model.AsyncTask{}).Count(&tasks).Error; err != nil || tasks != 0 {
+	if err = db.Model(&xjb_api_async_task_model.XJBAPIAsyncTask{}).Count(&tasks).Error; err != nil || tasks != 0 {
 		t.Fatalf("denied async call created tasks: count=%d err=%v", tasks, err)
 	}
 	beforeAccept := executions
@@ -338,11 +338,11 @@ func TestAPIKeyMethodAuthorizationThroughExecuter(t *testing.T) {
 	if err = json.Unmarshal([]byte(text.Text), &accepted); err != nil || accepted.TaskID == "" {
 		t.Fatal("async acceptance returned no task_id")
 	}
-	var task xjb_api_async_task_model.AsyncTask
+	var task xjb_api_async_task_model.XJBAPIAsyncTask
 	if err = db.Take(&task).Error; err != nil || task.TaskID != accepted.TaskID || task.UserID == nil || *task.UserID != user.UserID || task.InputPayload != "{}" {
 		t.Fatalf("async record identity or credential stripping failed: err=%v", err)
 	}
-	if _, err = AuthAPIKeyRevoke(jwtCtx, map[string]interface{}{"api_key_id": issued.(map[string]interface{})["record"].(*APIKeyRecord).APIKeyID}); err != nil {
+	if _, err = AuthAPIKeyRevoke(jwtCtx, map[string]interface{}{"api_key_id": issued.(map[string]interface{})["record"].(*XJBAPIAuthAPIKeyRecord).APIKeyID}); err != nil {
 		t.Fatal(err)
 	}
 	result, err = xjb_api_executer.APIExecuter(keyCtx, "tools/call", map[string]interface{}{
@@ -353,7 +353,7 @@ func TestAPIKeyMethodAuthorizationThroughExecuter(t *testing.T) {
 	}
 	disabled := false
 	xjb_api_auth_config.CurrentCfgAuth.Enabled = &disabled
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name: "api_key_gate.disabled", Public: false, APIKeyAllowed: false,
 		InputSchema: map[string]interface{}{"type": "object", "properties": map[string]interface{}{}},
 		Execute: func(ctx context.Context, input interface{}) (interface{}, error) {
@@ -510,7 +510,7 @@ func TestAPIKeyConcurrentUsageTimestamp(t *testing.T) {
 	results := make(chan error, callers)
 	var writes atomic.Int64
 	if err = db.Callback().Query().After("gorm:query").Register("auth_api_key_test_read", func(query *gorm.DB) {
-		if query.Statement.Schema != nil && query.Statement.Schema.Name == "AuthAPIKey" {
+		if query.Statement.Schema != nil && query.Statement.Schema.Name == "XJBAPIAuthAPIKey" {
 			read <- struct{}{}
 			<-release
 		}

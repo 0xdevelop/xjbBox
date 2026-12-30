@@ -18,7 +18,7 @@ import (
 
 func loadTestMethod() {
 	xjb_api_methods_adapter.SupportedMethodsSetup()
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:        "test",
 		Description: "检查统一 API 调用链是否可用",
 		Public:      true,
@@ -37,7 +37,7 @@ func TestJSONRPCRegisteredMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 	loadTestMethod()
-	xjb_api_config.CurrentApiCfg = &xjb_api_config.ApiConfig{}
+	xjb_api_config.CurrentApiCfg = &xjb_api_config.XJBAPIConfig{}
 	requestBody := []byte(`{
 		"jsonrpc": "2.0",
 		"id": 1,
@@ -58,8 +58,8 @@ func TestJSONRPCRegisteredMethod(t *testing.T) {
 	}
 
 	var rpcResponse struct {
-		Result *mcp.CallToolResult                `json:"result"`
-		Error  *xjb_api_jsonRPC_protocol.RPCError `json:"error"`
+		Result *mcp.CallToolResult                          `json:"result"`
+		Error  *xjb_api_jsonRPC_protocol.XJBAPIJsonRPCError `json:"error"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &rpcResponse); err != nil {
 		t.Fatalf("decode response: %v", err)
@@ -97,7 +97,7 @@ func TestJSONRPCRegisteredMethod(t *testing.T) {
 
 func TestJSONRPCBusinessErrorUsesNormalResult(t *testing.T) {
 	loadTestMethod()
-	xjb_api_config.CurrentApiCfg = &xjb_api_config.ApiConfig{}
+	xjb_api_config.CurrentApiCfg = &xjb_api_config.XJBAPIConfig{}
 	requestBody := []byte(`{
 		"jsonrpc": "2.0",
 		"id": 1,
@@ -119,8 +119,8 @@ func TestJSONRPCBusinessErrorUsesNormalResult(t *testing.T) {
 		t.Fatalf("unexpected status: %d", response.Code)
 	}
 	var rpcResponse struct {
-		Result *mcp.CallToolResult                `json:"result"`
-		Error  *xjb_api_jsonRPC_protocol.RPCError `json:"error"`
+		Result *mcp.CallToolResult                          `json:"result"`
+		Error  *xjb_api_jsonRPC_protocol.XJBAPIJsonRPCError `json:"error"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &rpcResponse); err != nil {
 		t.Fatalf("decode response: %v", err)
@@ -139,7 +139,7 @@ func TestJSONRPCBusinessErrorUsesNormalResult(t *testing.T) {
 
 func TestJSONRPCRejectsDirectBusinessMethod(t *testing.T) {
 	loadTestMethod()
-	xjb_api_config.CurrentApiCfg = &xjb_api_config.ApiConfig{}
+	xjb_api_config.CurrentApiCfg = &xjb_api_config.XJBAPIConfig{}
 	requestBody := []byte(`{
 		"jsonrpc": "2.0",
 		"id": 1,
@@ -153,8 +153,8 @@ func TestJSONRPCRejectsDirectBusinessMethod(t *testing.T) {
 	xjb_api_jsonRPC_handler.APIJsonRPCHandler(response, request)
 
 	var rpcResponse struct {
-		Result *mcp.CallToolResult                `json:"result"`
-		Error  *xjb_api_jsonRPC_protocol.RPCError `json:"error"`
+		Result *mcp.CallToolResult                          `json:"result"`
+		Error  *xjb_api_jsonRPC_protocol.XJBAPIJsonRPCError `json:"error"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &rpcResponse); err != nil {
 		t.Fatalf("decode response: %v", err)

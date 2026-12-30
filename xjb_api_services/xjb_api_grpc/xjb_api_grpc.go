@@ -11,8 +11,8 @@ import (
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_session"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config/xjb_api_config_grpc"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_executer"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_grpc/xjb_api_config_grpc"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_grpc/xjb_api_grpc_protobuf"
 	"github.com/0xdevelop/xjbBox/xjb_log"
 	"google.golang.org/grpc"
@@ -69,7 +69,7 @@ func (server *apiServer) Call(ctx context.Context, request *xjb_api_grpc_protobu
 	}, nil
 }
 
-func callToolResultStruct(result *xjb_api_executer.CallToolResult) (*structpb.Struct, error) {
+func callToolResultStruct(result *xjb_api_executer.XJBAPICallToolResult) (*structpb.Struct, error) {
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		return nil, err
@@ -106,7 +106,7 @@ func newGRPCServer() *grpc.Server {
 	return server
 }
 
-func StartAPIServiceWithGRPC(apiCfgGRPC *xjb_api_config_grpc.APIConfigGRPC) error {
+func StartAPIServiceWithGRPC(apiCfgGRPC *xjb_api_config_grpc.XJBAPIConfigGRPC) error {
 	if apiCfgGRPC == nil {
 		return errors.New("gRPC API config is nil")
 	}

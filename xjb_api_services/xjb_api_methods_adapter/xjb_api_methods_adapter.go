@@ -1,10 +1,13 @@
 // Package xjb_api_methods_adapter stores protocol-neutral API method definitions.
-// 方法注册表同时是 API 文档的唯一事实源：新增方法后执行根目录 gen_api_docs.sh 重新生成方法清单。
+// 方法注册表是方法描述、入参 schema 和执行函数的唯一事实源，不另维护第二份映射。
 package xjb_api_methods_adapter
 
-import "context"
+import (
+	"context"
+	"sync"
+)
 
-type SupportedMethod struct {
+type XJBAPIMethod struct {
 	Name        string
 	Description string
 	InputSchema map[string]interface{}
@@ -16,16 +19,24 @@ type SupportedMethod struct {
 	Execute       func(context.Context, interface{}) (interface{}, error)
 }
 
-var currentSupportedMethods []*SupportedMethod
+// 停止服务会清空注册表，此时可能仍有请求在读，读写都要持锁。
+var (
+	supportedMethodsMutex   sync.RWMutex
+	currentSupportedMethods []*XJBAPIMethod
+)
 
 func SupportedMethodsSetup() {
+	supportedMethodsMutex.Lock()
+	defer supportedMethodsMutex.Unlock()
 	currentSupportedMethods = nil
 }
 
-func AddMethod(method *SupportedMethod) {
+func AddMethod(method *XJBAPIMethod) {
 	if method == nil || method.Name == "" || method.Execute == nil {
 		panic("supported API method requires name and execute function")
 	}
+	supportedMethodsMutex.Lock()
+	defer supportedMethodsMutex.Unlock()
 	for _, currentMethod := range currentSupportedMethods {
 		if currentMethod.Name == method.Name {
 			panic("duplicate supported API method: " + method.Name)
@@ -51,7 +62,7 @@ func jwtTokenSchema() map[string]interface{} {
 
 // injectGateTokenSchema 给非 Public 方法注入可选的 jwt_token 入参 schema；
 // 业务注册禁止自带 jwt_token，违者启动即 panic（fail-fast，防回退旧写法）。
-func injectGateTokenSchema(method *SupportedMethod) {
+func injectGateTokenSchema(method *XJBAPIMethod) {
 	if method.Public {
 		return
 	}
@@ -76,7 +87,7 @@ func injectGateTokenSchema(method *SupportedMethod) {
 
 // InputSchemaWithoutGateToken 返回去掉 jwt_token 入参的 schema 浅拷贝，供只走
 // HTTP Authorization 头的 Adapter（MCP）对外描述工具；原 schema 不被修改。
-func (method SupportedMethod) InputSchemaWithoutGateToken() map[string]interface{} {
+func (method XJBAPIMethod) InputSchemaWithoutGateToken() map[string]interface{} {
 	if method.Public || method.InputSchema == nil {
 		return method.InputSchema
 	}
@@ -99,8 +110,10 @@ func (method SupportedMethod) InputSchemaWithoutGateToken() map[string]interface
 }
 
 // Methods 按注册顺序拷出全部方法的值。
-func Methods() []SupportedMethod {
-	methods := make([]SupportedMethod, 0, len(currentSupportedMethods))
+func Methods() []XJBAPIMethod {
+	supportedMethodsMutex.RLock()
+	defer supportedMethodsMutex.RUnlock()
+	methods := make([]XJBAPIMethod, 0, len(currentSupportedMethods))
 	for _, method := range currentSupportedMethods {
 		methods = append(methods, *method)
 	}
@@ -108,7 +121,9 @@ func Methods() []SupportedMethod {
 }
 
 // Method 按名取注册项并返回注册表指针。
-func Method(name string) (*SupportedMethod, bool) {
+func Method(name string) (*XJBAPIMethod, bool) {
+	supportedMethodsMutex.RLock()
+	defer supportedMethodsMutex.RUnlock()
 	for _, method := range currentSupportedMethods {
 		if method.Name == name {
 			return method, true

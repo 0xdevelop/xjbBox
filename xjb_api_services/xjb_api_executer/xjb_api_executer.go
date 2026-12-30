@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"sync"
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_config"
@@ -24,33 +25,60 @@ const (
 	ToolsCallMethod = "tools/call"
 )
 
-// AsyncAccept 由调用方装配。userID 为空表示当前请求没有属主。
-type AsyncAccept func(ctx context.Context, userID *string, methodName string, arguments map[string]interface{}) (interface{}, error)
+// XJBAPIAsyncAccept 由调用方装配。userID 为空表示当前请求没有属主。
+type XJBAPIAsyncAccept func(ctx context.Context, userID *string, methodName string, arguments map[string]interface{}) (interface{}, error)
 
 var (
 	asyncAcceptMutex   sync.RWMutex
-	currentAsyncAccept AsyncAccept
+	currentAsyncAccept XJBAPIAsyncAccept
 )
 
 // SetAsyncAccept 装配异步受理。传入 nil 表示取消装配。
-func SetAsyncAccept(accept AsyncAccept) {
+func SetAsyncAccept(accept XJBAPIAsyncAccept) {
 	asyncAcceptMutex.Lock()
 	defer asyncAcceptMutex.Unlock()
 	currentAsyncAccept = accept
 }
 
-func asyncAccept() AsyncAccept {
+func asyncAccept() XJBAPIAsyncAccept {
 	asyncAcceptMutex.RLock()
 	defer asyncAcceptMutex.RUnlock()
 	return currentAsyncAccept
 }
 
-func APIExecuter(ctx context.Context, method string, params interface{}, encryptionKey string) (*CallToolResult, error) {
+// ErrInternal 是返给调用方的唯一内部错误。原始原因只进服务日志，不出协议层。
+var ErrInternal = errors.New("internal service error")
+
+// APIExecuter 是四种协议共用的执行入口。业务失败写进 CallToolResult；
+// 返回的 error 只有两类：ErrInvalidCall 表示请求外壳不合法，ErrInternal 表示服务内部故障。
+func APIExecuter(ctx context.Context, method string, params interface{}, encryptionKey string) (*XJBAPICallToolResult, error) {
 	methodName, arguments, err := extractCall(method, params)
 	if err != nil {
 		return nil, err
 	}
-	xjb_log.LogInfof("API method=[%s]", methodName)
+	result, err := executeCall(ctx, methodName, arguments, encryptionKey)
+	if err != nil {
+		xjb_log.LogErrorf("API method=[%s] internal failure: %v", loggableMethodName(methodName), err)
+		return nil, ErrInternal
+	}
+	return result, nil
+}
+
+// loggableMethodName 转义并截断调用方传来的方法名，避免伪造日志行或用超长名字撑大日志。
+func loggableMethodName(methodName string) string {
+	return fmt.Sprintf("%.128q", methodName)
+}
+
+// executeCall 完成一次调用。gRPC 和 MCP 的 SDK 不兜底 handler panic，
+// 不在这里收住，一个业务方法 panic 会让整个进程退出。
+func executeCall(ctx context.Context, methodName string, arguments interface{}, encryptionKey string) (result *XJBAPICallToolResult, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			result = nil
+			err = fmt.Errorf("panic: %v\n%s", recovered, debug.Stack())
+		}
+	}()
+	xjb_log.LogInfof("API method=[%s]", loggableMethodName(methodName))
 
 	abilityParams, err := normalizeArguments(arguments, encryptionKey)
 	if err != nil {
@@ -76,16 +104,15 @@ func APIExecuter(ctx context.Context, method string, params interface{}, encrypt
 		// 门禁参数生命周期到此终结（开关关闭时同样移除）：业务 Execute 与 Async 落库只见业务参数
 		delete(abilityParams, "jwt_token")
 	}
-	// Async 受理语义的一次性接入（AGENTS 契约预留）：事务写任务记录并返回 task_id，
-	// Worker 后续调用同一注册项的 Execute。
+	// 异步方法只在这里受理：写入任务记录并返回 task_id，后台调度稍后调用同一注册项的 Execute。
 	if supportedMethod.Async {
 		accept := asyncAccept()
 		if accept == nil {
 			return finish(nil, errors.New("async task accept is not configured"), encryptionKey)
 		}
 		var userID *string
-		if user, _, identityErr := xjb_api_auth_session.AuthenticatedUser(ctx); identityErr == nil {
-			userID = &user.UserID
+		if ownerID, identityErr := xjb_api_auth_session.AuthenticatedOwnerID(ctx); identityErr == nil {
+			userID = &ownerID
 		}
 		acceptedValue, acceptErr := accept(ctx, userID, methodName, abilityParams)
 		return finish(acceptedValue, acceptErr, encryptionKey)
@@ -106,9 +133,6 @@ func extractCall(method string, protocolParams interface{}) (string, interface{}
 	if !ok || methodName == "" {
 		return "", nil, fmt.Errorf("%w: tools/call params.name is required", ErrInvalidCall)
 	}
-	arguments, ok := callParams["arguments"]
-	if !ok {
-		return "", nil, fmt.Errorf("%w: tools/call params.arguments is required", ErrInvalidCall)
-	}
-	return methodName, arguments, nil
+	// MCP 的 tools/call 允许省略 arguments，四种协议按同一规则处理。
+	return methodName, callParams["arguments"], nil
 }

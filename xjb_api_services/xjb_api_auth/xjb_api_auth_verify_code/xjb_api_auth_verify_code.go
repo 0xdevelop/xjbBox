@@ -13,6 +13,7 @@ import (
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_common"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_config"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_model"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_database"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_error_code"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_methods_adapter"
@@ -38,7 +39,7 @@ var sendEmailRequest = func(ctx context.Context, apiKey string, request *resend.
 }
 
 func LoadAPIMethods() {
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:        MethodVerificationCodeSendEmail,
 		Description: "生成邮箱验证码并记录 INFO 日志；邮件可选",
 		Public:      true,
@@ -50,7 +51,7 @@ func LoadAPIMethods() {
 		),
 		Execute: VerificationCodeEmailSend,
 	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:        MethodVerificationCodeCheckEmail,
 		Description: "检查邮箱验证码",
 		Public:      true,
@@ -64,7 +65,7 @@ func LoadAPIMethods() {
 		),
 		Execute: VerificationCodeEmailCheck,
 	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:        MethodVerificationCodeSendSMS,
 		Description: "发送短信验证码（暂不支持）",
 		Public:      true,
@@ -76,7 +77,7 @@ func LoadAPIMethods() {
 		),
 		Execute: VerificationCodePhoneSend,
 	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:        MethodVerificationCodeCheckSMS,
 		Description: "检查短信验证码（暂不支持）",
 		Public:      true,
@@ -148,7 +149,7 @@ func sendVerificationCodeEmail(ctx context.Context, email string) (map[string]in
 	}
 	emailEnabled := xjb_api_auth_config.EmailDeliveryEnabled()
 	if emailEnabled {
-		var emailConfig *xjb_api_auth_config.EmailConfig
+		var emailConfig *xjb_api_auth_config.XJBAPIAuthConfigEmail
 		if xjb_api_auth_config.CurrentCfgAuth != nil && xjb_api_auth_config.CurrentCfgAuth.Email != nil {
 			copyConfig := *xjb_api_auth_config.CurrentCfgAuth.Email
 			emailConfig = &copyConfig
@@ -160,7 +161,7 @@ func sendVerificationCodeEmail(ctx context.Context, email string) (map[string]in
 
 			db, cleanupErr := xjb_api_database.GormDB(updateContext)
 			if cleanupErr == nil {
-				cleanupErr = db.Model(&xjb_api_auth_model.AuthVerifyCode{}).
+				cleanupErr = db.Model(&xjb_api_auth_model.XJBAPIAuthVerifyCode{}).
 					Where("id = ? AND code_hash = ? AND sent_at IS NULL", verificationCode.ID, verificationCode.CodeHash).
 					Update("code_hash", "").Error
 			}
@@ -180,7 +181,7 @@ func sendVerificationCodeEmail(ctx context.Context, email string) (map[string]in
 	if err != nil {
 		return nil, err
 	}
-	result := db.Model(&xjb_api_auth_model.AuthVerifyCode{}).
+	result := db.Model(&xjb_api_auth_model.XJBAPIAuthVerifyCode{}).
 		Where("id = ? AND code_hash = ? AND sent_at IS NULL", verificationCode.ID, verificationCode.CodeHash).
 		Update("sent_at", time.Now().UTC())
 	if result.Error != nil {
@@ -203,7 +204,7 @@ func validVerificationRecipient(email string) bool {
 }
 
 // deliverVerificationEmail 按配置选定的供应商发送验证码邮件，是唯一的邮件供应商调用收口。
-func deliverVerificationEmail(ctx context.Context, emailConfig *xjb_api_auth_config.EmailConfig, email string, code string, ttlSeconds int) error {
+func deliverVerificationEmail(ctx context.Context, emailConfig *xjb_api_auth_config.XJBAPIAuthConfigEmail, email string, code string, ttlSeconds int) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -250,7 +251,7 @@ func deliverVerificationEmail(ctx context.Context, emailConfig *xjb_api_auth_con
 	}
 }
 
-// PurgeExpired 删除过期超 24 小时的验证码行（保留窗口供近期排障），作为 policy 定期轮询租户运行。
+// PurgeExpired 删除过期超 24 小时的验证码行（保留窗口供近期排障），由异步任务调度的周期维护调用。
 // 表内行只增不减，此清理是唯一出口；使用 Unscoped 硬删，软删行同样无保留价值。
 func PurgeExpired(ctx context.Context) error {
 	db, err := xjb_api_database.GormDB(ctx)
@@ -260,7 +261,7 @@ func PurgeExpired(ctx context.Context) error {
 	cutoff := time.Now().UTC().Add(-24 * time.Hour)
 	result := db.Unscoped().
 		Where("expires_at < ?", cutoff).
-		Delete(&xjb_api_auth_model.AuthVerifyCode{})
+		Delete(&xjb_api_auth_model.XJBAPIAuthVerifyCode{})
 	if result.Error != nil {
 		return result.Error
 	}
@@ -270,7 +271,7 @@ func PurgeExpired(ctx context.Context) error {
 	return nil
 }
 
-func prepareVerificationCode(ctx context.Context, recipient string) (*xjb_api_auth_model.AuthVerifyCode, string, string, error) {
+func prepareVerificationCode(ctx context.Context, recipient string) (*xjb_api_auth_model.XJBAPIAuthVerifyCode, string, string, error) {
 	verificationConfig, err := xjb_api_auth_config.CurrentVerificationConfig()
 	if err != nil {
 		return nil, "", "", err
@@ -281,11 +282,11 @@ func prepareVerificationCode(ctx context.Context, recipient string) (*xjb_api_au
 	}
 
 	for attempt := 0; attempt < 2; attempt++ {
-		verificationCode := &xjb_api_auth_model.AuthVerifyCode{}
+		verificationCode := &xjb_api_auth_model.XJBAPIAuthVerifyCode{}
 		code := ""
 		deliveryID := ""
 		now := time.Now().UTC()
-		err = db.Transaction(func(tx *gorm.DB) error {
+		err = xjb_api_database.WriteTransaction(db, &xjb_api_auth_model.XJBAPIAuthVerifyCode{}, func(tx *gorm.DB) error {
 			findErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 				Where("recipient = ?", recipient).
 				Take(verificationCode).Error
@@ -364,8 +365,8 @@ func checkVerificationCode(ctx context.Context, recipient string, code string) (
 	}
 	var expiresAt time.Time
 	var outcomeErr error
-	err = db.Transaction(func(tx *gorm.DB) error {
-		verificationCode := &xjb_api_auth_model.AuthVerifyCode{}
+	err = xjb_api_database.WriteTransaction(db, &xjb_api_auth_model.XJBAPIAuthVerifyCode{}, func(tx *gorm.DB) error {
+		verificationCode := &xjb_api_auth_model.XJBAPIAuthVerifyCode{}
 		findErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("recipient = ?", recipient).
 			Take(verificationCode).Error

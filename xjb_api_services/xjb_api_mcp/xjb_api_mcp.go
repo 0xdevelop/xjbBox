@@ -11,13 +11,13 @@ import (
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_common"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_mcp/xjb_api_config_mcp"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config/xjb_api_config_mcp"
 	"github.com/0xdevelop/xjbBox/xjb_log"
 )
 
 var mcpHTTPServer *http.Server
 
-func StartAPIServiceWithMCP(apiCfgMCP *xjb_api_config_mcp.APIConfigMCP) error {
+func StartAPIServiceWithMCP(apiCfgMCP *xjb_api_config_mcp.XJBAPIConfigMCP) error {
 	if apiCfgMCP == nil {
 		return errors.New("MCP API config is nil")
 	}
@@ -26,10 +26,7 @@ func StartAPIServiceWithMCP(apiCfgMCP *xjb_api_config_mcp.APIConfigMCP) error {
 	}
 	xjb_api_config_mcp.CurrentAPICfgMCP = apiCfgMCP
 
-	if apiCfgMCP.MCPTransportType == "" {
-		apiCfgMCP.MCPTransportType = xjb_api_config_mcp.MCPTransportTypeStreamableHTTP
-	}
-	if apiCfgMCP.MCPTransportType != xjb_api_config_mcp.MCPTransportTypeStreamableHTTP {
+	if apiCfgMCP.MCPTransportType != "" && apiCfgMCP.MCPTransportType != xjb_api_config_mcp.MCPTransportTypeStreamableHTTP {
 		return fmt.Errorf(
 			"MCP transport [%s] is not supported; use [%s]",
 			apiCfgMCP.MCPTransportType,
@@ -83,6 +80,7 @@ func StopApiServiceWithMCP() {
 	xjb_log.LogInfof("Shutting down MCP server...")
 	if err := mcpHTTPServer.Shutdown(ctx); err != nil {
 		xjb_log.LogErrorf("Error shutting down MCP server: %v", err)
+		_ = mcpHTTPServer.Close()
 	} else {
 		xjb_log.LogInfof("MCP server stopped successfully")
 	}

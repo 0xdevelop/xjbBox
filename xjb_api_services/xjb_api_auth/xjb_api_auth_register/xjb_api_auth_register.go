@@ -20,7 +20,7 @@ import (
 const MethodRegister = "auth.register"
 
 func LoadAPIMethods() {
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:        MethodRegister,
 		Description: "使用邮箱验证码注册账户；user_name 为注册必填主标识",
 		Public:      true,
@@ -73,11 +73,11 @@ func registerWithEmailCode(ctx context.Context, userName string, email string, p
 	if err != nil {
 		return nil, err
 	}
-	var registeredUser *xjb_api_user_model.User
+	var registeredUser *xjb_api_user_model.XJBAPIUser
 	var outcomeErr error
-	err = db.Transaction(func(tx *gorm.DB) error {
+	err = xjb_api_database.WriteTransaction(db, &xjb_api_auth_model.XJBAPIAuthVerifyCode{}, func(tx *gorm.DB) error {
 		now := time.Now().UTC()
-		verificationCode := &xjb_api_auth_model.AuthVerifyCode{}
+		verificationCode := &xjb_api_auth_model.XJBAPIAuthVerifyCode{}
 		findErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("recipient = ?", email).
 			Take(verificationCode).Error
@@ -112,13 +112,14 @@ func registerWithEmailCode(ctx context.Context, userName string, email string, p
 			return nil
 		}
 
-		user, createErr := xjb_api_user.Create(
-			tx,
-			userName,
-			email,
-			password,
-			now,
-		)
+		// 建用户放进保存点：PostgreSQL 在唯一键冲突后会作废整个事务，
+		// 回滚到保存点才能继续把验证码标记为已消费。
+		var user *xjb_api_user_model.XJBAPIUser
+		createErr := tx.Transaction(func(savepoint *gorm.DB) error {
+			var err error
+			user, err = xjb_api_user.Create(savepoint, userName, email, password, now)
+			return err
+		})
 		if createErr != nil {
 			if !xjb_api_database.IsDuplicateKeyError(createErr) {
 				return createErr

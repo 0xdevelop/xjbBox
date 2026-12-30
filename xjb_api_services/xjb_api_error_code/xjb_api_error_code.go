@@ -13,41 +13,42 @@ const (
 	VerifyCodeDeliveryFailed = 10005
 )
 
-type Error struct {
+type XJBAPIError struct {
 	Code    int
 	Message string
 }
 
-func (err *Error) Error() string {
+func (err *XJBAPIError) Error() string {
 	return err.Message
 }
 
-func As(err error) (*Error, bool) {
-	var businessError *Error
-	if !errors.As(err, &businessError) {
+// As 取出业务错误。空指针和误填成功码 0 的错误不算业务错误，按内部错误处理，避免失败被当成成功返回。
+func As(err error) (*XJBAPIError, bool) {
+	var businessError *XJBAPIError
+	if !errors.As(err, &businessError) || businessError == nil || businessError.Code == Success {
 		return nil, false
 	}
 	return businessError, true
 }
 
 var (
-	ErrMethodNotFound = &Error{
+	ErrMethodNotFound = &XJBAPIError{
 		Code:    MethodNotFound,
 		Message: "method not found",
 	}
-	ErrMethodNotSupported = &Error{
+	ErrMethodNotSupported = &XJBAPIError{
 		Code:    MethodNotSupported,
 		Message: "method is not supported",
 	}
-	ErrInvalidArguments = &Error{
+	ErrInvalidArguments = &XJBAPIError{
 		Code:    InvalidArguments,
 		Message: "invalid arguments",
 	}
-	ErrPermissionDenied = &Error{
+	ErrPermissionDenied = &XJBAPIError{
 		Code:    PermissionDenied,
 		Message: "permission denied",
 	}
-	ErrVerifyCodeDeliveryFailed = &Error{
+	ErrVerifyCodeDeliveryFailed = &XJBAPIError{
 		Code:    VerifyCodeDeliveryFailed,
 		Message: "verification code delivery failed",
 	}

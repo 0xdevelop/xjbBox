@@ -8,7 +8,7 @@ import (
 )
 
 func TestNormalizePlainArguments(t *testing.T) {
-	xjb_api_config.CurrentApiCfg = &xjb_api_config.ApiConfig{}
+	xjb_api_config.CurrentApiCfg = &xjb_api_config.XJBAPIConfig{}
 
 	arguments := map[string]interface{}{
 		"username": "test",
@@ -23,7 +23,7 @@ func TestNormalizePlainArguments(t *testing.T) {
 }
 
 func TestNormalizeEncryptedArguments(t *testing.T) {
-	xjb_api_config.CurrentApiCfg = &xjb_api_config.ApiConfig{
+	xjb_api_config.CurrentApiCfg = &xjb_api_config.XJBAPIConfig{
 		NeedEncryption: true,
 	}
 	encryptionKey := "test-client/1753421234567A9K2"

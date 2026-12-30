@@ -8,23 +8,34 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_grpc/xjb_api_config_grpc"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_jsonRPC/xjb_api_config_jsonRPC"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_mcp/xjb_api_config_mcp"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_websocket/api_config_websocket"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config/xjb_api_config_grpc"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config/xjb_api_config_jsonRPC"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config/xjb_api_config_mcp"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config/xjb_api_config_websocket"
 	"github.com/0xdevelop/xjbBox/xjb_net"
 )
 
-type ApiConfig struct {
-	NeedEncryption  bool                                     `yaml:"need_encryption" json:"need_encryption" toml:"need_encryption" comment:"Require arguments to be an encrypted JSON string"`
-	APICfgJsonRPC   *xjb_api_config_jsonRPC.APIConfigJsonRPC `yaml:"api_cfg_jsonRPC" json:"api_cfg_jsonRPC" toml:"api_cfg_jsonRPC" comment:"API configurations with JSON-RPC"`
-	APICfgMCP       *xjb_api_config_mcp.APIConfigMCP         `yaml:"api_cfg_mcp" json:"api_cfg_mcp" toml:"api_cfg_mcp" comment:"API configurations with MCP"`
-	APICfgWebSocket *api_config_websocket.APIConfigWebSocket `yaml:"api_cfg_websocket" json:"api_cfg_websocket" toml:"api_cfg_websocket" comment:"API configurations with WebSocket"`
-	APICfgGRPC      *xjb_api_config_grpc.APIConfigGRPC       `yaml:"api_cfg_grpc" json:"api_cfg_grpc" toml:"api_cfg_grpc" comment:"API configurations with gRPC"`
+// 协议配置由各子包定义，上层统一从本包取用。
+type (
+	XJBAPIConfigJsonRPC          = xjb_api_config_jsonRPC.XJBAPIConfigJsonRPC
+	XJBAPIConfigMCP              = xjb_api_config_mcp.XJBAPIConfigMCP
+	XJBAPIConfigMCPTransportType = xjb_api_config_mcp.XJBAPIConfigMCPTransportType
+	XJBAPIConfigWebSocket        = xjb_api_config_websocket.XJBAPIConfigWebSocket
+	XJBAPIConfigGRPC             = xjb_api_config_grpc.XJBAPIConfigGRPC
+)
+
+const MCPTransportTypeStreamableHTTP = xjb_api_config_mcp.MCPTransportTypeStreamableHTTP
+
+type XJBAPIConfig struct {
+	NeedEncryption  bool                   `yaml:"need_encryption" json:"need_encryption" toml:"need_encryption" comment:"Require arguments to be an encrypted JSON string"`
+	APICfgJsonRPC   *XJBAPIConfigJsonRPC   `yaml:"api_cfg_jsonRPC" json:"api_cfg_jsonRPC" toml:"api_cfg_jsonRPC" comment:"API configurations with JSON-RPC"`
+	APICfgMCP       *XJBAPIConfigMCP       `yaml:"api_cfg_mcp" json:"api_cfg_mcp" toml:"api_cfg_mcp" comment:"API configurations with MCP"`
+	APICfgWebSocket *XJBAPIConfigWebSocket `yaml:"api_cfg_websocket" json:"api_cfg_websocket" toml:"api_cfg_websocket" comment:"API configurations with WebSocket"`
+	APICfgGRPC      *XJBAPIConfigGRPC      `yaml:"api_cfg_grpc" json:"api_cfg_grpc" toml:"api_cfg_grpc" comment:"API configurations with gRPC"`
 }
 
 var (
-	CurrentApiCfg           *ApiConfig
+	CurrentApiCfg           *XJBAPIConfig
 	LatestActiveIPWithLocal string
 	ServerName              string
 	ServerVersion           string
@@ -66,7 +77,7 @@ func ApiListenServingLine(scheme, bindAddress string, port int, listenAddr strin
 }
 
 // Validate 在配置加载层拒绝缺失监听地址或端口非法的已启用 Adapter；返回首个错误。
-func (c *ApiConfig) Validate() error {
+func (c *XJBAPIConfig) Validate() error {
 	if c == nil {
 		return errors.New("api_cfg is not configured")
 	}

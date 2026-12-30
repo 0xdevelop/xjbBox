@@ -150,7 +150,7 @@ const file_xjb_api_grpc_proto_proto_rawDesc = "" +
 	"\x06result\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x06result2g\n" +
 	"\n" +
 	"APIService\x12Y\n" +
-	"\x04Call\x12'.project_template_go.api.v1.CallRequest\x1a(.project_template_go.api.v1.CallResponseB]Z[github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_grpc/xjb_api_grpc_protobuf;xjb_api_grpc_protobufb\x06proto3"
+	"\x04Call\x12'.project_template_go.api.v1.CallRequest\x1a(.project_template_go.api.v1.CallResponseBgZegithub.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_grpc/xjb_api_grpc_protobuf;xjb_api_grpc_protobufb\x06proto3"
 
 var (
 	file_xjb_api_grpc_proto_proto_rawDescOnce sync.Once

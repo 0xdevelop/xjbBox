@@ -29,7 +29,12 @@ func NormalizeUserName(rawUserName string) (string, error) {
 	return userName, nil
 }
 
-func Create(tx *gorm.DB, userName string, email string, password string, emailVerifiedAt time.Time) (*xjb_api_user_model.User, error) {
+// Models 返回本域需要迁移的库表模型。
+func Models() []interface{} {
+	return []interface{}{&xjb_api_user_model.XJBAPIUser{}}
+}
+
+func Create(tx *gorm.DB, userName string, email string, password string, emailVerifiedAt time.Time) (*xjb_api_user_model.XJBAPIUser, error) {
 	if tx == nil || userName == "" || email == "" {
 		return nil, errors.New("invalid user creation input")
 	}
@@ -40,7 +45,7 @@ func Create(tx *gorm.DB, userName string, email string, password string, emailVe
 	if err != nil {
 		return nil, err
 	}
-	record := &xjb_api_user_model.User{
+	record := &xjb_api_user_model.XJBAPIUser{
 		UserID:          uuid.NewString(),
 		UserName:        userName,
 		NickName:        userName,
@@ -54,29 +59,29 @@ func Create(tx *gorm.DB, userName string, email string, password string, emailVe
 	return record, nil
 }
 
-func AuthenticateEmail(db *gorm.DB, email string, password string) (*xjb_api_user_model.User, error) {
+func AuthenticateEmail(db *gorm.DB, email string, password string) (*xjb_api_user_model.XJBAPIUser, error) {
 	if db == nil {
 		return nil, errors.New("relational storage is not initialized")
 	}
-	record := &xjb_api_user_model.User{}
+	record := &xjb_api_user_model.XJBAPIUser{}
 	err := db.Where("bind_email = ?", email).Take(record).Error
 	return authenticate(record, password, err)
 }
 
-func AuthenticatePhone(db *gorm.DB, phone string, password string) (*xjb_api_user_model.User, error) {
+func AuthenticatePhone(db *gorm.DB, phone string, password string) (*xjb_api_user_model.XJBAPIUser, error) {
 	if db == nil {
 		return nil, errors.New("relational storage is not initialized")
 	}
-	record := &xjb_api_user_model.User{}
+	record := &xjb_api_user_model.XJBAPIUser{}
 	err := db.Where("bind_phone = ?", phone).Take(record).Error
 	return authenticate(record, password, err)
 }
 
-func FindByUserID(db *gorm.DB, userID string) (*xjb_api_user_model.User, error) {
+func FindByUserID(db *gorm.DB, userID string) (*xjb_api_user_model.XJBAPIUser, error) {
 	if db == nil {
 		return nil, errors.New("relational storage is not initialized")
 	}
-	record := &xjb_api_user_model.User{}
+	record := &xjb_api_user_model.XJBAPIUser{}
 	err := db.Where("user_id = ?", userID).Take(record).Error
 	if err != nil {
 		return nil, err
@@ -84,7 +89,7 @@ func FindByUserID(db *gorm.DB, userID string) (*xjb_api_user_model.User, error) 
 	return record, nil
 }
 
-func authenticate(record *xjb_api_user_model.User, password string, findErr error) (*xjb_api_user_model.User, error) {
+func authenticate(record *xjb_api_user_model.XJBAPIUser, password string, findErr error) (*xjb_api_user_model.XJBAPIUser, error) {
 	if errors.Is(findErr, gorm.ErrRecordNotFound) {
 		burnPasswordVerificationCost(password)
 		return nil, ErrInvalidCredentials

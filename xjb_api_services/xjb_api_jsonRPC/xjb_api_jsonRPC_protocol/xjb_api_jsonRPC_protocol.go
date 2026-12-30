@@ -2,19 +2,19 @@ package xjb_api_jsonRPC_protocol
 
 import "encoding/json"
 
-// RPCRequest JSON-RPC 请求和响应结构
-type RPCRequest struct {
+// XJBAPIJsonRPCRequest JSON-RPC 请求和响应结构
+type XJBAPIJsonRPCRequest struct {
 	Method  string          `json:"method"`
 	Params  interface{}     `json:"params"`
 	JsonRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id,omitempty"`
 }
 
-func (r *RPCRequest) IsNotification() bool {
+func (r *XJBAPIJsonRPCRequest) IsNotification() bool {
 	return len(r.ID) == 0
 }
 
-func (r *RPCRequest) IDString() string {
+func (r *XJBAPIJsonRPCRequest) IDString() string {
 	if len(r.ID) == 0 {
 		return ""
 	}
@@ -26,19 +26,19 @@ func (r *RPCRequest) IDString() string {
 	return string(r.ID)
 }
 
-type RPCResponse struct {
-	Result  interface{}     `json:"result,omitempty"`
-	Error   *RPCError       `json:"error,omitempty"`
-	JsonRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
+type XJBAPIJsonRPCResponse struct {
+	Result  interface{}         `json:"result,omitempty"`
+	Error   *XJBAPIJsonRPCError `json:"error,omitempty"`
+	JsonRPC string              `json:"jsonrpc"`
+	ID      json.RawMessage     `json:"id"`
 }
 
-type RPCError struct {
+type XJBAPIJsonRPCError struct {
 	Code    int64       `json:"code"`
 	Message string      `json:"message"`
 	Data    interface{} `json:"data,omitempty"`
 }
 
-func (e *RPCError) Error() string {
+func (e *XJBAPIJsonRPCError) Error() string {
 	return e.Message
 }

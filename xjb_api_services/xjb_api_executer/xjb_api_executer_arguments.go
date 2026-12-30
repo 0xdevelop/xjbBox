@@ -10,6 +10,9 @@ import (
 
 func normalizeArguments(arguments interface{}, encryptionKey string) (map[string]interface{}, error) {
 	if xjb_api_config.CurrentApiCfg == nil || !xjb_api_config.CurrentApiCfg.NeedEncryption {
+		if arguments == nil {
+			return map[string]interface{}{}, nil
+		}
 		params, paramsOK := arguments.(map[string]interface{})
 		if !paramsOK {
 			return nil, invalidArgumentsError(
@@ -33,6 +36,9 @@ func normalizeArguments(arguments interface{}, encryptionKey string) (map[string
 			"arguments decrypt result must be a JSON object: %v",
 			err,
 		))
+	}
+	if params == nil {
+		params = map[string]interface{}{}
 	}
 	return params, nil
 }

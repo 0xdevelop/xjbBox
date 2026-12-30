@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	CurrentCfgAuth *AuthConfig
+	CurrentCfgAuth *XJBAPIAuthConfig
 )
 
 // EmailProviderResend 是当前唯一支持的邮件供应商取值。
@@ -18,7 +18,7 @@ const EmailProviderResend = "resend"
 
 // 鉴权类型取值；未来新增类型在此常量组扩展并在门禁分发处加分支。
 //
-//	jwt    —— self-issuer：本服务自签自验、持 session 库表（模板默认形态）；
+//	jwt    —— self-issuer：本服务自签自验、持 session 库表（缺省形态）；
 //	bridge —— 身份桥接：令牌由外部 IdP 签发，本服务用 IdP 公钥本地验签，
 //	          并在本地管理这批外部令牌（登出吊销——IdP 的 logout 只吊销它那侧的
 //	          refresh token，access token 在本地验签下仍有效到自然过期，
@@ -28,16 +28,16 @@ const (
 	AuthTypeBridge = "bridge"
 )
 
-type AuthConfig struct {
-	Enabled      *bool               `yaml:"enabled" json:"enabled" toml:"enabled" comment:"统一准入门禁开关；缺省 true（fail-closed）；false=门禁放行不提供身份，依赖身份的方法不可用"`
-	AuthType     string              `yaml:"auth_type" json:"auth_type" toml:"auth_type" comment:"鉴权类型；缺省 jwt（自签发），bridge=验外部 IdP 签发的令牌；非法值使全部受保护方法拒绝"`
-	Email        *EmailConfig        `yaml:"email" json:"email" toml:"email" comment:"Email delivery configuration"`
-	Verification *VerificationConfig `yaml:"verification" json:"verification" toml:"verification" comment:"Verification code policy"`
-	Session      *SessionConfig      `yaml:"session" json:"session" toml:"session" comment:"JWT and refresh session policy"`
-	Bridge       *BridgeConfig       `yaml:"bridge" json:"bridge" toml:"bridge" comment:"bridge 形态配置（auth_type=bridge 时必填）"`
+type XJBAPIAuthConfig struct {
+	Enabled      *bool                         `yaml:"enabled" json:"enabled" toml:"enabled" comment:"统一准入门禁开关；缺省 true（fail-closed）；false=门禁放行不提供身份，依赖身份的方法不可用"`
+	AuthType     string                        `yaml:"auth_type" json:"auth_type" toml:"auth_type" comment:"鉴权类型；缺省 jwt（自签发），bridge=验外部 IdP 签发的令牌；非法值使全部受保护方法拒绝"`
+	Email        *XJBAPIAuthConfigEmail        `yaml:"email" json:"email" toml:"email" comment:"Email delivery configuration"`
+	Verification *XJBAPIAuthConfigVerification `yaml:"verification" json:"verification" toml:"verification" comment:"Verification code policy"`
+	Session      *XJBAPIAuthConfigSession      `yaml:"session" json:"session" toml:"session" comment:"JWT and refresh session policy"`
+	Bridge       *XJBAPIAuthConfigBridge       `yaml:"bridge" json:"bridge" toml:"bridge" comment:"bridge 形态配置（auth_type=bridge 时必填）"`
 }
 
-type BridgeConfig struct {
+type XJBAPIAuthConfigBridge struct {
 	Issuer                  string   `yaml:"issuer" json:"issuer" toml:"issuer" comment:"IdP 标识（记录用途）"`
 	AllowedAlgs             []string `yaml:"allowed_algs" json:"allowed_algs" toml:"allowed_algs" comment:"验签算法白名单；缺省 [ES256]；禁 none 与空串（fail-closed，防降级）"`
 	PublicKeyPath           string   `yaml:"public_key_path" json:"public_key_path" toml:"public_key_path" comment:"IdP 公钥 PEM 文件路径（PKIX，P-256）；bridge 形态必填"`
@@ -46,7 +46,7 @@ type BridgeConfig struct {
 	RevocationMaxTTLSeconds int      `yaml:"revocation_max_ttl_seconds" json:"revocation_max_ttl_seconds" toml:"revocation_max_ttl_seconds" comment:"吊销记录保留秒数，应 >= IdP access token 最长寿命；缺省 86400"`
 }
 
-type EmailConfig struct {
+type XJBAPIAuthConfigEmail struct {
 	Enabled             *bool  `yaml:"enabled,omitempty" json:"enabled,omitempty" toml:"enabled,omitempty" comment:"邮件发送开关；false 不发送；配置未齐全时仅日志提示；完整配置未写开关时发送。验证码 INFO 日志不受此开关影响"`
 	Provider            string `yaml:"provider" json:"provider" toml:"provider"`
 	APIKey              string `yaml:"api_key" json:"api_key" toml:"api_key"`
@@ -56,7 +56,7 @@ type EmailConfig struct {
 	VerificationSubject string `yaml:"verification_subject" json:"verification_subject" toml:"verification_subject"`
 }
 
-type VerificationConfig struct {
+type XJBAPIAuthConfigVerification struct {
 	CodeTTLSeconds      int  `yaml:"code_ttl_seconds" json:"code_ttl_seconds" toml:"code_ttl_seconds"`
 	MaxAttempts         int  `yaml:"max_attempts" json:"max_attempts" toml:"max_attempts"`
 	SendIntervalSeconds *int `yaml:"send_interval_seconds,omitempty" json:"send_interval_seconds,omitempty" toml:"send_interval_seconds,omitempty" comment:"连续请求交付的冷却秒数，正整数"`
@@ -66,7 +66,7 @@ type VerificationConfig struct {
 	CodeHashSecret        string `yaml:"code_hash_secret" json:"code_hash_secret" toml:"code_hash_secret"`
 }
 
-type SessionConfig struct {
+type XJBAPIAuthConfigSession struct {
 	JWTSigningSecret       string `yaml:"jwt_signing_secret" json:"jwt_signing_secret" toml:"jwt_signing_secret"`
 	Issuer                 string `yaml:"issuer" json:"issuer" toml:"issuer"`
 	Audience               string `yaml:"audience" json:"audience" toml:"audience"`
@@ -102,7 +102,7 @@ func CurrentAuthType() (string, error) {
 
 // CurrentBridgeConfig 返回 bridge 形态配置（带缺省值），并做 fail-closed 校验：
 // 公钥路径必填；算法白名单禁 none 与空串（防降级）。
-func CurrentBridgeConfig() (*BridgeConfig, error) {
+func CurrentBridgeConfig() (*XJBAPIAuthConfigBridge, error) {
 	if CurrentCfgAuth == nil || CurrentCfgAuth.Bridge == nil {
 		invalidConfigField("auth_cfg.bridge", "block is not configured")
 		return nil, errors.New("bridge config is not initialized")
@@ -156,7 +156,7 @@ func EmailDeliveryEnabled() bool {
 	return emailDeliveryMissingField(CurrentCfgAuth.Email) == ""
 }
 
-func emailDeliveryMissingField(config *EmailConfig) string {
+func emailDeliveryMissingField(config *XJBAPIAuthConfigEmail) string {
 	for _, field := range []struct{ name, value string }{
 		{"provider", config.Provider}, {"api_key", config.APIKey}, {"from", config.From},
 		{"product_name", config.ProductName}, {"verification_subject", config.VerificationSubject},
@@ -169,7 +169,7 @@ func emailDeliveryMissingField(config *EmailConfig) string {
 }
 
 // ValidateVerificationAliases checks migration conflicts without requiring an email provider at startup.
-func ValidateVerificationAliases(cfg *AuthConfig) error {
+func ValidateVerificationAliases(cfg *XJBAPIAuthConfig) error {
 	if cfg == nil || cfg.Verification == nil {
 		return nil
 	}
@@ -185,7 +185,7 @@ func ValidateVerificationAliases(cfg *AuthConfig) error {
 	return nil
 }
 
-func CurrentEmailConfig() (*EmailConfig, error) {
+func CurrentEmailConfig() (*XJBAPIAuthConfigEmail, error) {
 	if CurrentCfgAuth == nil {
 		return nil, errors.New("email config is not initialized")
 	}
@@ -197,7 +197,7 @@ func CurrentEmailConfig() (*EmailConfig, error) {
 }
 
 // ValidateEmailSelection 拒绝非法字段；未配齐邮件时仅提示，不阻断配置加载。
-func ValidateEmailSelection(cfg *AuthConfig) error {
+func ValidateEmailSelection(cfg *XJBAPIAuthConfig) error {
 	if cfg == nil || cfg.Email == nil {
 		xjb_log.LogInfof("auth email delivery not configured; verification codes remain available in service INFO logs")
 		return nil
@@ -220,7 +220,7 @@ func ValidateEmailSelection(cfg *AuthConfig) error {
 }
 
 // ValidateEmailConfig is repeated immediately at the provider boundary, even after startup validation.
-func ValidateEmailConfig(config *EmailConfig) error {
+func ValidateEmailConfig(config *XJBAPIAuthConfigEmail) error {
 	if config == nil {
 		return errors.New("auth_cfg.email is required for email delivery")
 	}
@@ -237,7 +237,7 @@ func ValidateEmailConfig(config *EmailConfig) error {
 }
 
 // Validate supplied field syntax even when sending is disabled; only required presence depends on enabled.
-func validateEmailFieldSyntax(config *EmailConfig) error {
+func validateEmailFieldSyntax(config *XJBAPIAuthConfigEmail) error {
 	// Bearer credentials cannot contain whitespace/control/non-ASCII characters. Actual authorization is the provider's job.
 	for _, ch := range config.APIKey {
 		if ch < 33 || ch > 126 {
@@ -261,7 +261,7 @@ func validateEmailFieldSyntax(config *EmailConfig) error {
 	return nil
 }
 
-func CurrentVerificationConfig() (*VerificationConfig, error) {
+func CurrentVerificationConfig() (*XJBAPIAuthConfigVerification, error) {
 	if CurrentCfgAuth == nil || CurrentCfgAuth.Verification == nil {
 		invalidConfigField("auth_cfg.verification", "block is not configured")
 		return nil, errors.New("verification config is not initialized")
@@ -297,7 +297,7 @@ func CurrentVerificationConfig() (*VerificationConfig, error) {
 	return config, nil
 }
 
-func CurrentSessionConfig() (*SessionConfig, error) {
+func CurrentSessionConfig() (*XJBAPIAuthConfigSession, error) {
 	if CurrentCfgAuth == nil || CurrentCfgAuth.Session == nil {
 		invalidConfigField("auth_cfg.session", "block is not configured")
 		return nil, errors.New("session config is not initialized")

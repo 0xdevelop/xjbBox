@@ -3,15 +3,15 @@ package xjb_api_jsonRPC_request
 import (
 	"encoding/json"
 
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_jsonRPC/xjb_api_config_jsonRPC"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config/xjb_api_config_jsonRPC"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_jsonRPC/xjb_api_jsonRPC_protocol"
 )
 
-func ParserRequest(body []byte, reqModel *xjb_api_jsonRPC_protocol.RPCRequest) error {
+func ParserRequest(body []byte, reqModel *xjb_api_jsonRPC_protocol.XJBAPIJsonRPCRequest) error {
 	var tmpMap map[string]json.RawMessage
 	err := json.Unmarshal(body, &tmpMap)
 	if err != nil {
-		return &xjb_api_jsonRPC_protocol.RPCError{
+		return &xjb_api_jsonRPC_protocol.XJBAPIJsonRPCError{
 			Code:    -32700,
 			Message: "parse error",
 			Data:    err.Error(),
@@ -20,7 +20,7 @@ func ParserRequest(body []byte, reqModel *xjb_api_jsonRPC_protocol.RPCRequest) e
 
 	if id, ok := tmpMap["id"]; ok {
 		if !validRequestID(id) {
-			return &xjb_api_jsonRPC_protocol.RPCError{
+			return &xjb_api_jsonRPC_protocol.XJBAPIJsonRPCError{
 				Code:    -32600,
 				Message: "invalid request id",
 			}
@@ -31,7 +31,7 @@ func ParserRequest(body []byte, reqModel *xjb_api_jsonRPC_protocol.RPCRequest) e
 	jsonrpcRaw, ok := tmpMap["jsonrpc"]
 	if !ok || json.Unmarshal(jsonrpcRaw, &reqModel.JsonRPC) != nil ||
 		reqModel.JsonRPC != xjb_api_config_jsonRPC.JSONRPCVersion {
-		return &xjb_api_jsonRPC_protocol.RPCError{
+		return &xjb_api_jsonRPC_protocol.XJBAPIJsonRPCError{
 			Code:    -32600,
 			Message: "invalid or missing 'jsonrpc' field",
 		}
@@ -39,7 +39,7 @@ func ParserRequest(body []byte, reqModel *xjb_api_jsonRPC_protocol.RPCRequest) e
 
 	methodRaw, ok := tmpMap["method"]
 	if !ok || json.Unmarshal(methodRaw, &reqModel.Method) != nil || reqModel.Method == "" {
-		return &xjb_api_jsonRPC_protocol.RPCError{
+		return &xjb_api_jsonRPC_protocol.XJBAPIJsonRPCError{
 			Code:    -32600,
 			Message: "invalid or missing 'method' field",
 		}
@@ -47,7 +47,7 @@ func ParserRequest(body []byte, reqModel *xjb_api_jsonRPC_protocol.RPCRequest) e
 
 	if paramsRaw, ok := tmpMap["params"]; ok {
 		if err = json.Unmarshal(paramsRaw, &reqModel.Params); err != nil {
-			return &xjb_api_jsonRPC_protocol.RPCError{
+			return &xjb_api_jsonRPC_protocol.XJBAPIJsonRPCError{
 				Code:    -32602,
 				Message: "invalid params",
 				Data:    err.Error(),

@@ -10,7 +10,7 @@ import (
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_common"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config"
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_jsonRPC/xjb_api_config_jsonRPC"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config/xjb_api_config_jsonRPC"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_jsonRPC/xjb_api_jsonRPC_handler"
 	"github.com/0xdevelop/xjbBox/xjb_log"
 	"github.com/gorilla/mux"
@@ -18,7 +18,7 @@ import (
 
 var httpServer *http.Server
 
-func StartAPIServiceWithJsonRPC(apiCfgJsonRPC *xjb_api_config_jsonRPC.APIConfigJsonRPC) error {
+func StartAPIServiceWithJsonRPC(apiCfgJsonRPC *xjb_api_config_jsonRPC.XJBAPIConfigJsonRPC) error {
 	if apiCfgJsonRPC == nil {
 		return errors.New("JSON-RPC API config is nil")
 	}
@@ -49,8 +49,9 @@ func StartAPIServiceWithJsonRPC(apiCfgJsonRPC *xjb_api_config_jsonRPC.APIConfigJ
 	}
 
 	server := &http.Server{
-		Addr:    listener.Addr().String(),
-		Handler: muxRouter,
+		Addr:              listener.Addr().String(),
+		Handler:           muxRouter,
+		ReadHeaderTimeout: 5 * time.Second,
 	}
 	httpServer = server
 	go func() {
@@ -75,6 +76,8 @@ func StopApiServiceWithJsonRPC() {
 	xjb_log.LogInfof("Shutting down API server...")
 	if err := server.Shutdown(ctx); err != nil {
 		xjb_log.LogErrorf("Error shutting down API server: %v\n", err)
+		// 宽限期已过：断开剩余连接，让仍在执行的请求收到取消信号。
+		_ = server.Close()
 	} else {
 		xjb_log.LogInfof("API server stopped successfully")
 	}

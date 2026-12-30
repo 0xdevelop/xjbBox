@@ -9,11 +9,12 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type CallToolResult struct {
+// XJBAPICallToolResult 是四种协议共用的 MCP CallToolResult，编码时固定带上 isError。
+type XJBAPICallToolResult struct {
 	*mcp.CallToolResult
 }
 
-func (result *CallToolResult) MarshalJSON() ([]byte, error) {
+func (result *XJBAPICallToolResult) MarshalJSON() ([]byte, error) {
 	return MarshalCallToolResult(result.CallToolResult, nil)
 }
 
@@ -33,7 +34,7 @@ func MarshalCallToolResult(result *mcp.CallToolResult, meta map[string]interface
 	return json.Marshal(wire)
 }
 
-func finish(value interface{}, resultErr error, encryptionKey string) (*CallToolResult, error) {
+func finish(value interface{}, resultErr error, encryptionKey string) (*XJBAPICallToolResult, error) {
 	errorCode := xjb_api_error_code.Success
 	errorMessage := ""
 	if resultErr != nil {
@@ -66,7 +67,7 @@ func finish(value interface{}, resultErr error, encryptionKey string) (*CallTool
 		&mcp.TextContent{Text: content},
 	}
 	result.IsError = errorCode != xjb_api_error_code.Success
-	return &CallToolResult{CallToolResult: result}, nil
+	return &XJBAPICallToolResult{CallToolResult: result}, nil
 }
 
 func resultContentText(value interface{}, errorCode int, errorMessage string, encryptionKey string) (string, error) {

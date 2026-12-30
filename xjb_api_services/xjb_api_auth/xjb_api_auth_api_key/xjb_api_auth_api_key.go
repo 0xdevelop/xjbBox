@@ -30,7 +30,7 @@ const (
 )
 
 func LoadAPIMethods() {
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:        MethodAPIKeyIssue,
 		Description: "签发当前用户的 API key，明文只返回一次；仅登录 session 可签发，key 不能再签发。",
 		InputSchema: xjb_api_auth_common.InputSchema(
@@ -41,14 +41,14 @@ func LoadAPIMethods() {
 		),
 		Execute: AuthAPIKeyIssue,
 	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:          MethodAPIKeyList,
 		Description:   "列出当前用户的 API key，不含明文与哈希；时间字段为 UTC 毫秒字符串。",
 		APIKeyAllowed: true,
 		InputSchema:   xjb_api_auth_common.InputSchema(map[string]interface{}{}),
 		Execute:       AuthAPIKeyList,
 	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:        MethodAPIKeyRevoke,
 		Description: "吊销一把 API key；仅登录 session 可吊销，且只能吊销自己的 key。",
 		InputSchema: xjb_api_auth_common.InputSchema(
@@ -59,7 +59,7 @@ func LoadAPIMethods() {
 		),
 		Execute: AuthAPIKeyRevoke,
 	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:        MethodAPIKeyDelete,
 		Description: "删除一把已吊销的 API key；未吊销拒绝删除。仅登录 session 可删自己的 key。",
 		InputSchema: xjb_api_auth_common.InputSchema(
@@ -72,8 +72,8 @@ func LoadAPIMethods() {
 	})
 }
 
-// APIKeyRecord 是对外返回的 key 视图：不含哈希。
-type APIKeyRecord struct {
+// XJBAPIAuthAPIKeyRecord 是对外返回的 key 视图：不含哈希。
+type XJBAPIAuthAPIKeyRecord struct {
 	APIKeyID   string `json:"api_key_id"`
 	UserID     string `json:"user_id"`
 	Name       string `json:"name"`
@@ -83,8 +83,8 @@ type APIKeyRecord struct {
 	RevokedAt  *int64 `json:"revoked_at,omitempty,string"`
 }
 
-func recordOf(apiKey *xjb_api_auth_model.AuthAPIKey) *APIKeyRecord {
-	record := &APIKeyRecord{
+func recordOf(apiKey *xjb_api_auth_model.XJBAPIAuthAPIKey) *XJBAPIAuthAPIKeyRecord {
+	record := &XJBAPIAuthAPIKeyRecord{
 		APIKeyID: apiKey.APIKeyID, UserID: apiKey.UserID, Name: apiKey.Name,
 		KeyPrefix: apiKey.KeyPrefix, CreatedAt: apiKey.CreatedAt.UnixMilli(),
 	}
@@ -100,7 +100,7 @@ func recordOf(apiKey *xjb_api_auth_model.AuthAPIKey) *APIKeyRecord {
 }
 
 // sessionCaller 只接受登录 session：签发、吊销和删除不允许用 key 换 key。
-func sessionCaller(ctx context.Context) (*xjb_api_auth_session.AuthCaller, error) {
+func sessionCaller(ctx context.Context) (*xjb_api_auth_session.XJBAPIAuthCaller, error) {
 	caller, err := xjb_api_auth_session.AuthenticatedCaller(ctx)
 	if err != nil {
 		return nil, err
@@ -129,7 +129,7 @@ func AuthAPIKeyIssue(ctx context.Context, input interface{}) (interface{}, error
 		return nil, err
 	}
 	plaintext := xjb_api_auth_session.APIKeyPrefix + secret
-	apiKey := &xjb_api_auth_model.AuthAPIKey{
+	apiKey := &xjb_api_auth_model.XJBAPIAuthAPIKey{
 		APIKeyID: uuid.NewString(), UserID: caller.UserID, Name: name,
 		KeyHash: xjb_api_auth_common.TokenHash(plaintext), KeyPrefix: plaintext[:apiKeyPrefixLength],
 	}
@@ -161,11 +161,11 @@ func AuthAPIKeyList(ctx context.Context, input interface{}) (interface{}, error)
 	if err != nil {
 		return nil, err
 	}
-	var keys []*xjb_api_auth_model.AuthAPIKey
+	var keys []*xjb_api_auth_model.XJBAPIAuthAPIKey
 	if err = db.Where("user_id = ?", caller.UserID).Order("created_at DESC").Find(&keys).Error; err != nil {
 		return nil, err
 	}
-	records := make([]*APIKeyRecord, 0, len(keys))
+	records := make([]*XJBAPIAuthAPIKeyRecord, 0, len(keys))
 	for _, apiKey := range keys {
 		records = append(records, recordOf(apiKey))
 	}
@@ -179,7 +179,7 @@ func AuthAPIKeyRevoke(ctx context.Context, input interface{}) (interface{}, erro
 	}
 	if apiKey.RevokedAt == nil {
 		now := time.Now().UTC()
-		if err = db.Model(&xjb_api_auth_model.AuthAPIKey{}).Where("api_key_id = ?", apiKey.APIKeyID).Update("revoked_at", now).Error; err != nil {
+		if err = db.Model(&xjb_api_auth_model.XJBAPIAuthAPIKey{}).Where("api_key_id = ?", apiKey.APIKeyID).Update("revoked_at", now).Error; err != nil {
 			return nil, err
 		}
 		apiKey.RevokedAt = &now
@@ -202,7 +202,7 @@ func AuthAPIKeyDelete(ctx context.Context, input interface{}) (interface{}, erro
 }
 
 // managedAPIKey 取出 session 调用者本人的一把 key。不存在与非本人都返回权限错误。
-func managedAPIKey(ctx context.Context, input interface{}) (*xjb_api_auth_model.AuthAPIKey, *gorm.DB, error) {
+func managedAPIKey(ctx context.Context, input interface{}) (*xjb_api_auth_model.XJBAPIAuthAPIKey, *gorm.DB, error) {
 	caller, err := sessionCaller(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -222,7 +222,7 @@ func managedAPIKey(ctx context.Context, input interface{}) (*xjb_api_auth_model.
 	if err != nil {
 		return nil, nil, err
 	}
-	apiKey := &xjb_api_auth_model.AuthAPIKey{}
+	apiKey := &xjb_api_auth_model.XJBAPIAuthAPIKey{}
 	err = db.Where("api_key_id = ?", apiKeyID).Take(apiKey).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil, xjb_api_error_code.ErrPermissionDenied

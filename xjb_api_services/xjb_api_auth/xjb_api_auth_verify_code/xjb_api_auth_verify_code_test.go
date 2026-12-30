@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_common"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_config"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_model"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_auth/xjb_api_auth_register"
@@ -31,8 +32,8 @@ import (
 )
 
 func boolPointer(v bool) *bool { return &v }
-func fixtureMailConfig() *xjb_api_auth_config.EmailConfig {
-	return &xjb_api_auth_config.EmailConfig{Enabled: boolPointer(true), Provider: xjb_api_auth_config.EmailProviderResend, APIKey: "fixture-only-not-a-credential", From: "sender@example.invalid", ProductName: "fixture", VerificationSubject: "fixture verification"}
+func fixtureMailConfig() *xjb_api_auth_config.XJBAPIAuthConfigEmail {
+	return &xjb_api_auth_config.XJBAPIAuthConfigEmail{Enabled: boolPointer(true), Provider: xjb_api_auth_config.EmailProviderResend, APIKey: "fixture-only-not-a-credential", From: "sender@example.invalid", ProductName: "fixture", VerificationSubject: "fixture verification"}
 }
 
 type deliveryFixture struct {
@@ -44,7 +45,7 @@ type deliveryFixture struct {
 	onProvider    func()
 }
 
-func newDeliveryFixture(t *testing.T, emailConfig *xjb_api_auth_config.EmailConfig) *deliveryFixture {
+func newDeliveryFixture(t *testing.T, emailConfig *xjb_api_auth_config.XJBAPIAuthConfigEmail) *deliveryFixture {
 	t.Helper()
 	f := &deliveryFixture{}
 	previousAuth := xjb_api_auth_config.CurrentCfgAuth
@@ -56,7 +57,7 @@ func newDeliveryFixture(t *testing.T, emailConfig *xjb_api_auth_config.EmailConf
 		xjb_api_database.Clear()
 	})
 	interval := 60
-	xjb_api_auth_config.CurrentCfgAuth = &xjb_api_auth_config.AuthConfig{Email: emailConfig, Verification: &xjb_api_auth_config.VerificationConfig{CodeTTLSeconds: 600, MaxAttempts: 3, SendIntervalSeconds: &interval, HourlySendLimit: 5, CodeHashSecret: "fixture-only-32-character-secret-hash-key"}}
+	xjb_api_auth_config.CurrentCfgAuth = &xjb_api_auth_config.XJBAPIAuthConfig{Email: emailConfig, Verification: &xjb_api_auth_config.XJBAPIAuthConfigVerification{CodeTTLSeconds: 600, MaxAttempts: 3, SendIntervalSeconds: &interval, HourlySendLimit: 5, CodeHashSecret: "fixture-only-32-character-secret-hash-key"}}
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "verification.db")), &gorm.Config{})
 	if err != nil {
 		t.Fatal("SQLite fixture setup failed")
@@ -67,10 +68,10 @@ func newDeliveryFixture(t *testing.T, emailConfig *xjb_api_auth_config.EmailConf
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err = db.AutoMigrate(
-		&xjb_api_user_model.User{},
-		&xjb_api_auth_model.AuthVerifyCode{},
-		&xjb_api_auth_model.AuthSession{},
-		&xjb_api_auth_model.AuthAPIKey{},
+		&xjb_api_user_model.XJBAPIUser{},
+		&xjb_api_auth_model.XJBAPIAuthVerifyCode{},
+		&xjb_api_auth_model.XJBAPIAuthSession{},
+		&xjb_api_auth_model.XJBAPIAuthAPIKey{},
 	); err != nil {
 		t.Fatal("SQLite fixture setup failed")
 	}
@@ -114,9 +115,9 @@ func (f *deliveryFixture) loggedCode(t *testing.T) string {
 	}
 	return match[1]
 }
-func (f *deliveryFixture) row(t *testing.T, email string) *xjb_api_auth_model.AuthVerifyCode {
+func (f *deliveryFixture) row(t *testing.T, email string) *xjb_api_auth_model.XJBAPIAuthVerifyCode {
 	t.Helper()
-	r := &xjb_api_auth_model.AuthVerifyCode{}
+	r := &xjb_api_auth_model.XJBAPIAuthVerifyCode{}
 	if f.db.Where("recipient = ?", email).Take(r).Error != nil {
 		t.Fatal("verification row missing")
 	}
@@ -132,32 +133,32 @@ func checkFixtureCode(ctx context.Context, email, code string) (interface{}, err
 func TestGeneratedCodeAlwaysInfoLoggedAndEmailRemainsIndependent(t *testing.T) {
 	cases := []struct {
 		name          string
-		mail          func() *xjb_api_auth_config.EmailConfig
+		mail          func() *xjb_api_auth_config.XJBAPIAuthConfigEmail
 		providerFails bool
 		wantCalls     int
 		wantSuccess   bool
 	}{
-		{"no_email_configuration", func() *xjb_api_auth_config.EmailConfig { return nil }, false, 0, true},
-		{"explicit_false_empty_dependencies", func() *xjb_api_auth_config.EmailConfig {
-			return &xjb_api_auth_config.EmailConfig{Enabled: boolPointer(false)}
+		{"no_email_configuration", func() *xjb_api_auth_config.XJBAPIAuthConfigEmail { return nil }, false, 0, true},
+		{"explicit_false_empty_dependencies", func() *xjb_api_auth_config.XJBAPIAuthConfigEmail {
+			return &xjb_api_auth_config.XJBAPIAuthConfigEmail{Enabled: boolPointer(false)}
 		}, false, 0, true},
-		{"explicit_false_complete_dependencies", func() *xjb_api_auth_config.EmailConfig {
+		{"explicit_false_complete_dependencies", func() *xjb_api_auth_config.XJBAPIAuthConfigEmail {
 			c := fixtureMailConfig()
 			c.Enabled = boolPointer(false)
 			return c
 		}, false, 0, true},
 		{"email_success", fixtureMailConfig, false, 1, true},
 		{"email_failure", fixtureMailConfig, true, 1, false},
-		{"email_incomplete_logs_only", func() *xjb_api_auth_config.EmailConfig { c := fixtureMailConfig(); c.APIKey = ""; return c }, false, 0, true},
-		{"legacy_empty_email_logs_only", func() *xjb_api_auth_config.EmailConfig {
-			return &xjb_api_auth_config.EmailConfig{Provider: xjb_api_auth_config.EmailProviderResend}
+		{"email_incomplete_logs_only", func() *xjb_api_auth_config.XJBAPIAuthConfigEmail { c := fixtureMailConfig(); c.APIKey = ""; return c }, false, 0, true},
+		{"legacy_empty_email_logs_only", func() *xjb_api_auth_config.XJBAPIAuthConfigEmail {
+			return &xjb_api_auth_config.XJBAPIAuthConfigEmail{Provider: xjb_api_auth_config.EmailProviderResend}
 		}, false, 0, true},
-		{"email_unsupported_provider", func() *xjb_api_auth_config.EmailConfig {
+		{"email_unsupported_provider", func() *xjb_api_auth_config.XJBAPIAuthConfigEmail {
 			c := fixtureMailConfig()
 			c.Provider = "unsupported"
 			return c
 		}, false, 0, false},
-		{"legacy_email_block_still_sends", func() *xjb_api_auth_config.EmailConfig { c := fixtureMailConfig(); c.Enabled = nil; return c }, false, 1, true},
+		{"legacy_email_block_still_sends", func() *xjb_api_auth_config.XJBAPIAuthConfigEmail { c := fixtureMailConfig(); c.Enabled = nil; return c }, false, 1, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -264,7 +265,7 @@ func TestRejectedRequestsDoNotInventCodeLogs(t *testing.T) {
 	})
 	for _, name := range []string{"cooldown", "hourly", "failed_email_cooldown"} {
 		t.Run(name, func(t *testing.T) {
-			var mail *xjb_api_auth_config.EmailConfig
+			var mail *xjb_api_auth_config.XJBAPIAuthConfigEmail
 			if name == "failed_email_cooldown" {
 				mail = fixtureMailConfig()
 			}
@@ -276,7 +277,7 @@ func TestRejectedRequestsDoNotInventCodeLogs(t *testing.T) {
 			_, _ = requestFixtureCode(context.Background(), email)
 			_ = f.loggedCode(t)
 			if name == "hourly" {
-				if f.db.Model(&xjb_api_auth_model.AuthVerifyCode{}).Where("recipient = ?", email).Updates(map[string]interface{}{"resend_available_at": time.Now().UTC().Add(-time.Second), "send_count": 5}).Error != nil {
+				if f.db.Model(&xjb_api_auth_model.XJBAPIAuthVerifyCode{}).Where("recipient = ?", email).Updates(map[string]interface{}{"resend_available_at": time.Now().UTC().Add(-time.Second), "send_count": 5}).Error != nil {
 					t.Fatal("rate-limit fixture setup")
 				}
 			}
@@ -294,7 +295,7 @@ func TestGeneratedCodeLoggedEvenWhenStorageTransactionFails(t *testing.T) {
 	f := newDeliveryFixture(t, nil)
 	name := "fixture:reject_verification_insert"
 	if f.db.Callback().Create().Before("gorm:create").Register(name, func(tx *gorm.DB) {
-		if tx.Statement.Schema != nil && tx.Statement.Schema.Name == "AuthVerifyCode" {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Name == "XJBAPIAuthVerifyCode" {
 			tx.AddError(errors.New("fixture insert failure"))
 		}
 	}) != nil {
@@ -306,7 +307,7 @@ func TestGeneratedCodeLoggedEvenWhenStorageTransactionFails(t *testing.T) {
 	}
 	_ = f.loggedCode(t)
 	var count int64
-	if f.db.Model(&xjb_api_auth_model.AuthVerifyCode{}).Count(&count).Error != nil || count != 0 {
+	if f.db.Model(&xjb_api_auth_model.XJBAPIAuthVerifyCode{}).Count(&count).Error != nil || count != 0 {
 		t.Fatal("failed generation transaction was committed")
 	}
 }
@@ -336,7 +337,7 @@ func TestWrongCodeAttemptsAndExpiryStillApply(t *testing.T) {
 			}
 			code := f.loggedCode(t)
 			if name == "expiry" {
-				if f.db.Model(&xjb_api_auth_model.AuthVerifyCode{}).Where("recipient = ?", email).Update("expires_at", time.Now().UTC().Add(-time.Minute)).Error != nil {
+				if f.db.Model(&xjb_api_auth_model.XJBAPIAuthVerifyCode{}).Where("recipient = ?", email).Update("expires_at", time.Now().UTC().Add(-time.Minute)).Error != nil {
 					t.Fatal("fixture expiry update")
 				}
 			} else {
@@ -368,12 +369,12 @@ func TestFinalProviderBoundaryRejectsDisabledAndInvalidPayloads(t *testing.T) {
 
 	for _, tc := range []struct {
 		name            string
-		cfg             *xjb_api_auth_config.EmailConfig
+		cfg             *xjb_api_auth_config.XJBAPIAuthConfigEmail
 		recipient, code string
 		ttl             int
 	}{
 		{"nil", nil, "fixture@example.invalid", "", 600},
-		{"disabled", func() *xjb_api_auth_config.EmailConfig {
+		{"disabled", func() *xjb_api_auth_config.XJBAPIAuthConfigEmail {
 			c := fixtureMailConfig()
 			c.Enabled = boolPointer(false)
 			return c
@@ -398,7 +399,7 @@ func TestFinalProviderBoundaryRejectsDisabledAndInvalidPayloads(t *testing.T) {
 func TestIsolatedHTTPVerificationWorkflows(t *testing.T) {
 	for _, name := range []string{"no_email", "email_unconfigured", "email_success", "email_failure"} {
 		t.Run(name, func(t *testing.T) {
-			var mailConfig *xjb_api_auth_config.EmailConfig
+			var mailConfig *xjb_api_auth_config.XJBAPIAuthConfigEmail
 			if name != "no_email" {
 				mailConfig = fixtureMailConfig()
 			}
@@ -419,7 +420,7 @@ func TestIsolatedHTTPVerificationWorkflows(t *testing.T) {
 				}
 				xjb_api_config.CurrentApiCfg = previousAPI
 			})
-			xjb_api_config.CurrentApiCfg = &xjb_api_config.ApiConfig{NeedEncryption: false}
+			xjb_api_config.CurrentApiCfg = &xjb_api_config.XJBAPIConfig{NeedEncryption: false}
 			xjb_api_methods_adapter.SupportedMethodsSetup()
 			LoadAPIMethods()
 			xjb_api_auth_register.LoadAPIMethods()
@@ -528,7 +529,7 @@ func TestEmailFailureCleanupFailureRemainsUnusable(t *testing.T) {
 	f.providerError = errors.New("fixture provider failure")
 	name := "fixture:reject_cleanup_update"
 	if f.db.Callback().Update().Before("gorm:update").Register(name, func(tx *gorm.DB) {
-		if tx.Statement.Schema != nil && tx.Statement.Schema.Name == "AuthVerifyCode" {
+		if tx.Statement.Schema != nil && tx.Statement.Schema.Name == "XJBAPIAuthVerifyCode" {
 			tx.AddError(errors.New("fixture cleanup failure"))
 		}
 	}) != nil {

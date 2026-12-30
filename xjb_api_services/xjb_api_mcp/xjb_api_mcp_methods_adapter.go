@@ -19,9 +19,11 @@ const (
 )
 
 func newMCPHTTPHandler() http.Handler {
+	// 方法目录在启动后不再变化，所有 stateless 请求共用一个 Server，不必逐请求重建工具表。
+	server := newMCPServer()
 	handler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server {
-			return newMCPServer()
+			return server
 		},
 		&mcp.StreamableHTTPOptions{
 			Stateless:           true,
@@ -101,7 +103,10 @@ func executeSupportedMethod(ctx context.Context, request *mcp.CallToolRequest, m
 	)
 	if err != nil {
 		if !errors.Is(err, xjb_api_executer.ErrInvalidCall) {
-			return nil, err
+			return nil, &jsonrpc.Error{
+				Code:    jsonrpc.CodeInternalError,
+				Message: xjb_api_executer.ErrInternal.Error(),
+			}
 		}
 		return nil, &jsonrpc.Error{
 			Code:    jsonrpc.CodeInvalidParams,

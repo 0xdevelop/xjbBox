@@ -16,7 +16,7 @@ import (
 
 func loadTestMethod() {
 	xjb_api_methods_adapter.SupportedMethodsSetup()
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:        "test",
 		Description: "检查统一 API 调用链是否可用",
 		Public:      true,
@@ -37,7 +37,7 @@ const expectedNegotiatedProtocolVersion = "2026-07-28"
 func TestMCPUsesSupportedMethodsThroughLatestOfficialSDK(t *testing.T) {
 	loadTestMethod()
 	previousAPICfg := xjb_api_config.CurrentApiCfg
-	xjb_api_config.CurrentApiCfg = &xjb_api_config.ApiConfig{}
+	xjb_api_config.CurrentApiCfg = &xjb_api_config.XJBAPIConfig{}
 	t.Cleanup(func() {
 		xjb_api_config.CurrentApiCfg = previousAPICfg
 	})

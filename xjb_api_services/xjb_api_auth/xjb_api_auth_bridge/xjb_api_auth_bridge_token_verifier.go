@@ -21,9 +21,9 @@ import (
 	"github.com/0xdevelop/xjbBox/xjb_time"
 )
 
-// VerifiedClaims 是验签结果的完整视图。IssuedAt 供本地吊销判定
+// XJBAPIAuthBridgeClaims 是验签结果的完整视图。IssuedAt 供本地吊销判定
 // （令牌 iat 早于登出时刻即拒），ExpiresAt 供上层观测。
-type VerifiedClaims struct {
+type XJBAPIAuthBridgeClaims struct {
 	UserID    string
 	Email     string
 	TokenType string
@@ -31,7 +31,7 @@ type VerifiedClaims struct {
 	ExpiresAt time.Time
 }
 
-type BridgeTokenVerifier struct {
+type XJBAPIAuthBridgeTokenVerifier struct {
 	publicKey         *ecdsa.PublicKey
 	allowedAlgorithms []string
 	leeway            time.Duration
@@ -39,7 +39,7 @@ type BridgeTokenVerifier struct {
 
 // NewBridgeTokenVerifier 加载 IdP 公钥（PKIX PEM，P-256）并构造验签器；
 // 公钥路径错误/格式错误在此 fail-fast，不留到首个请求。
-func NewBridgeTokenVerifier(publicKeyPath string, allowedAlgorithms []string, leeway time.Duration) (*BridgeTokenVerifier, error) {
+func NewBridgeTokenVerifier(publicKeyPath string, allowedAlgorithms []string, leeway time.Duration) (*XJBAPIAuthBridgeTokenVerifier, error) {
 	if strings.TrimSpace(publicKeyPath) == "" {
 		return nil, fmt.Errorf("bridge public_key_path is required")
 	}
@@ -50,7 +50,7 @@ func NewBridgeTokenVerifier(publicKeyPath string, allowedAlgorithms []string, le
 	if leeway <= 0 {
 		leeway = 60 * time.Second
 	}
-	return &BridgeTokenVerifier{
+	return &XJBAPIAuthBridgeTokenVerifier{
 		publicKey:         publicKey,
 		allowedAlgorithms: allowedAlgorithms,
 		leeway:            leeway,
@@ -58,7 +58,7 @@ func NewBridgeTokenVerifier(publicKeyPath string, allowedAlgorithms []string, le
 }
 
 // VerifyToken 验签并返回完整 claims 视图。
-func (v *BridgeTokenVerifier) VerifyToken(token string) (*VerifiedClaims, error) {
+func (v *XJBAPIAuthBridgeTokenVerifier) VerifyToken(token string) (*XJBAPIAuthBridgeClaims, error) {
 	if v == nil {
 		return nil, fmt.Errorf("bridge token verifier is not configured")
 	}
@@ -88,7 +88,7 @@ func loadBridgePublicKey(path string) (*ecdsa.PublicKey, error) {
 	return ecdsaPub, nil
 }
 
-func verifyBridgeJWT(token string, publicKey *ecdsa.PublicKey, allowedAlgorithms []string, leeway time.Duration, now time.Time) (*VerifiedClaims, error) {
+func verifyBridgeJWT(token string, publicKey *ecdsa.PublicKey, allowedAlgorithms []string, leeway time.Duration, now time.Time) (*XJBAPIAuthBridgeClaims, error) {
 	if publicKey == nil {
 		return nil, fmt.Errorf("bridge public key is required for token verification")
 	}
@@ -160,7 +160,7 @@ func verifyBridgeJWT(token string, publicKey *ecdsa.PublicKey, allowedAlgorithms
 	if err != nil {
 		return nil, err
 	}
-	verified := &VerifiedClaims{UserID: userID, TokenType: claims.Type, Email: claims.Email}
+	verified := &XJBAPIAuthBridgeClaims{UserID: userID, TokenType: claims.Type, Email: claims.Email}
 	if claims.Iat > 0 {
 		verified.IssuedAt = time.Unix(claims.Iat, 0).UTC()
 	}
@@ -177,7 +177,7 @@ func decodeJWTPart(s string) ([]byte, error) {
 }
 
 // jwtSubjectString 归一 sub：数字型转十进制字符串，字符串型去空白；
-// 空值拒绝，长度上限 128（模板不强制数字 uid——那是具体 IdP 的实例约定）。
+// 空值拒绝，长度上限 128（不强制数字 uid，那是具体 IdP 的约定）。
 func jwtSubjectString(sub json.RawMessage) (string, error) {
 	var id int64
 	if err := json.Unmarshal(sub, &id); err == nil {

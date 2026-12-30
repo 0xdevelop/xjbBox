@@ -5,13 +5,15 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 )
 
-// AsyncTask 的 RunStatus 只表达排队、执行、结束；ProcessStatus 只在结束后填写业务结局。
-type AsyncTask struct {
+// XJBAPIAsyncTask 的 RunStatus 只表达排队、执行、结束；ProcessStatus 只在结束后填写业务结局。
+type XJBAPIAsyncTask struct {
 	gorm.Model
-	TaskID           string     `gorm:"type:char(36);not null;uniqueIndex" json:"task_id"`
-	UserID           *string    `gorm:"type:char(36);index" json:"user_id"`
+	TaskID string `gorm:"type:char(36);not null;uniqueIndex" json:"task_id"`
+	// UserID 是受理时的属主快照，无属主为 NULL。bridge 形态存外部 sub，最长 128。
+	UserID           *string    `gorm:"size:128;index" json:"user_id"`
 	Method           string     `gorm:"size:191;not null;index" json:"method"`
 	RunStatus        string     `gorm:"size:16;not null;index" json:"run_status"`
 	ProcessStatus    string     `gorm:"size:16;not null;default:''" json:"process_status"`
@@ -27,8 +29,8 @@ type AsyncTask struct {
 	WritebackPending bool       `gorm:"not null;default:false" json:"writeback_pending"`
 }
 
-// AsyncTaskStep 按 (task_id, step_seq) 追加，不改已有行的阶段内容。
-type AsyncTaskStep struct {
+// XJBAPIAsyncTaskStep 按 (task_id, step_seq) 追加，不改已有行的阶段内容。
+type XJBAPIAsyncTaskStep struct {
 	gorm.Model
 	TaskID           string     `gorm:"type:char(36);not null;uniqueIndex:idx_async_task_step_seq,priority:1" json:"task_id"`
 	StepSeq          int        `gorm:"not null;uniqueIndex:idx_async_task_step_seq,priority:2" json:"step_seq"`
@@ -40,4 +42,12 @@ type AsyncTaskStep struct {
 	Message          string     `gorm:"size:512;not null;default:''" json:"message"`
 	StartedAt        time.Time  `gorm:"not null" json:"started_at"`
 	CompletedAt      *time.Time `json:"completed_at"`
+}
+
+// 表名是既有部署的数据契约，不随结构体名变化。经 namer 生成，宿主配置的表前缀继续生效。
+
+func (XJBAPIAsyncTask) TableName(namer schema.Namer) string { return namer.TableName("AsyncTask") }
+
+func (XJBAPIAsyncTaskStep) TableName(namer schema.Namer) string {
+	return namer.TableName("AsyncTaskStep")
 }

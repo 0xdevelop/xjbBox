@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_jsonRPC/xjb_api_config_jsonRPC"
+	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config/xjb_api_config_jsonRPC"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_jsonRPC/xjb_api_jsonRPC_protocol"
 	"github.com/0xdevelop/xjbBox/xjb_log"
 )
@@ -15,17 +15,17 @@ func Encode(
 	responseErr error,
 	requestID json.RawMessage,
 ) ([]byte, error) {
-	response := &xjb_api_jsonRPC_protocol.RPCResponse{
+	response := &xjb_api_jsonRPC_protocol.XJBAPIJsonRPCResponse{
 		Result:  result,
 		JsonRPC: xjb_api_config_jsonRPC.JSONRPCVersion,
 		ID:      requestID,
 	}
 	if responseErr != nil {
-		var rpcError *xjb_api_jsonRPC_protocol.RPCError
+		var rpcError *xjb_api_jsonRPC_protocol.XJBAPIJsonRPCError
 		if errors.As(responseErr, &rpcError) {
 			response.Error = rpcError
 		} else {
-			response.Error = &xjb_api_jsonRPC_protocol.RPCError{
+			response.Error = &xjb_api_jsonRPC_protocol.XJBAPIJsonRPCError{
 				Code:    -32603,
 				Message: responseErr.Error(),
 			}
@@ -38,7 +38,7 @@ func Encode(
 func HandleResponse(
 	w http.ResponseWriter,
 	err error,
-	resp *xjb_api_jsonRPC_protocol.RPCResponse,
+	resp *xjb_api_jsonRPC_protocol.XJBAPIJsonRPCResponse,
 	reqCode json.RawMessage,
 ) {
 	handleResponse(w, http.StatusOK, err, resp, reqCode)
@@ -57,11 +57,22 @@ func HandleServiceError(
 	)
 }
 
+// HandleRequestTooLarge 回应超过大小上限的请求。此时请求体没有读完，拿不到 id。
+func HandleRequestTooLarge(w http.ResponseWriter) {
+	handleResponse(
+		w,
+		http.StatusRequestEntityTooLarge,
+		&xjb_api_jsonRPC_protocol.XJBAPIJsonRPCError{Code: -32600, Message: "request body too large"},
+		nil,
+		nil,
+	)
+}
+
 func handleResponse(
 	w http.ResponseWriter,
 	statusCode int,
 	err error,
-	resp *xjb_api_jsonRPC_protocol.RPCResponse,
+	resp *xjb_api_jsonRPC_protocol.XJBAPIJsonRPCResponse,
 	reqCode json.RawMessage,
 ) {
 	w.Header().Set("Content-Type", "application/json")

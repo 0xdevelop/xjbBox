@@ -2,6 +2,7 @@ package xjb_api_executer
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_config"
@@ -9,9 +10,9 @@ import (
 )
 
 func TestAsyncAcceptRejectsWhenNotConfigured(t *testing.T) {
-	xjb_api_config.CurrentApiCfg = &xjb_api_config.ApiConfig{}
+	xjb_api_config.CurrentApiCfg = &xjb_api_config.XJBAPIConfig{}
 	xjb_api_methods_adapter.SupportedMethodsSetup()
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:   "async.unconfigured",
 		Public: true,
 		Async:  true,
@@ -24,15 +25,15 @@ func TestAsyncAcceptRejectsWhenNotConfigured(t *testing.T) {
 	result, err := APIExecuter(context.Background(), ToolsCallMethod, map[string]interface{}{
 		"name": "async.unconfigured", "arguments": map[string]interface{}{},
 	}, "")
-	if err == nil || err.Error() != "async task accept is not configured" || result != nil {
+	if !errors.Is(err, ErrInternal) || result != nil {
 		t.Fatalf("unconfigured async accept was not rejected: result=%v err=%v", result, err)
 	}
 }
 
 func TestAsyncAcceptUsesCallerFunction(t *testing.T) {
-	xjb_api_config.CurrentApiCfg = &xjb_api_config.ApiConfig{}
+	xjb_api_config.CurrentApiCfg = &xjb_api_config.XJBAPIConfig{}
 	xjb_api_methods_adapter.SupportedMethodsSetup()
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:   "async.custom",
 		Public: true,
 		Async:  true,

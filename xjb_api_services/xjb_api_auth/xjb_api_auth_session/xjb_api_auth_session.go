@@ -33,7 +33,7 @@ const (
 )
 
 func LoadAPIMethods() {
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:        MethodLoginEmail,
 		Description: "使用邮箱登录",
 		Public:      true,
@@ -49,7 +49,7 @@ func LoadAPIMethods() {
 		),
 		Execute: AuthLoginEmail,
 	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:        MethodLoginPhone,
 		Description: "使用手机号登录",
 		Public:      true,
@@ -65,20 +65,20 @@ func LoadAPIMethods() {
 		),
 		Execute: AuthLoginPhone,
 	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:        MethodLogout,
 		Description: "撤销当前登录状态",
 		InputSchema: xjb_api_auth_common.InputSchema(map[string]interface{}{}),
 		Execute:     AuthLogout,
 	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:          MethodJWTTokenCheck,
 		Description:   "按凭证种类分别检查当前自签 JWT 或 API key，返回用户身份与凭证来源；api_key_id 只是 key 行句柄",
 		APIKeyAllowed: true,
 		InputSchema:   xjb_api_auth_common.InputSchema(map[string]interface{}{}),
 		Execute:       AuthJWTTokenCheck,
 	})
-	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.SupportedMethod{
+	xjb_api_methods_adapter.AddMethod(&xjb_api_methods_adapter.XJBAPIMethod{
 		Name:        MethodJWTTokenRefresh,
 		Description: "轮换 refresh token 并签发新 JWT token",
 		Public:      true,
@@ -196,7 +196,7 @@ func AuthLogout(ctx context.Context, input interface{}) (interface{}, error) {
 		return nil, err
 	}
 	now := time.Now().UTC()
-	result := db.Model(&xjb_api_auth_model.AuthSession{}).
+	result := db.Model(&xjb_api_auth_model.XJBAPIAuthSession{}).
 		Where(
 			"session_id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?",
 			session.SessionID,
@@ -261,8 +261,8 @@ func AuthJWTTokenRefresh(ctx context.Context, input interface{}) (interface{}, e
 
 	var result map[string]interface{}
 	var outcomeErr error
-	err = db.Transaction(func(tx *gorm.DB) error {
-		session := &xjb_api_auth_model.AuthSession{}
+	err = xjb_api_database.WriteTransaction(db, &xjb_api_auth_model.XJBAPIAuthSession{}, func(tx *gorm.DB) error {
+		session := &xjb_api_auth_model.XJBAPIAuthSession{}
 		findErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("session_id = ?", parts[0]).
 			Take(session).Error
@@ -329,7 +329,7 @@ type accessTokenClaims struct {
 	jwt.RegisteredClaims
 }
 
-func createSession(ctx context.Context, user *xjb_api_user_model.User) (map[string]interface{}, error) {
+func createSession(ctx context.Context, user *xjb_api_user_model.XJBAPIUser) (map[string]interface{}, error) {
 	config, err := xjb_api_auth_config.CurrentSessionConfig()
 	if err != nil {
 		return nil, err
@@ -345,7 +345,7 @@ func createSession(ctx context.Context, user *xjb_api_user_model.User) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	session := &xjb_api_auth_model.AuthSession{
+	session := &xjb_api_auth_model.XJBAPIAuthSession{
 		SessionID:        sessionID,
 		UserID:           user.UserID,
 		RefreshTokenHash: xjb_api_auth_common.TokenHash(refreshToken),
@@ -363,7 +363,7 @@ func createSession(ctx context.Context, user *xjb_api_user_model.User) (map[stri
 	return tokenResult(config, accessToken, refreshToken), nil
 }
 
-func issueAccessToken(config *xjb_api_auth_config.SessionConfig, userID string, sessionID string, now time.Time) (string, error) {
+func issueAccessToken(config *xjb_api_auth_config.XJBAPIAuthConfigSession, userID string, sessionID string, now time.Time) (string, error) {
 	accessTokenID := uuid.NewString()
 	claims := accessTokenClaims{
 		SessionID: sessionID,
@@ -385,7 +385,7 @@ func issueAccessToken(config *xjb_api_auth_config.SessionConfig, userID string, 
 }
 
 func tokenResult(
-	config *xjb_api_auth_config.SessionConfig,
+	config *xjb_api_auth_config.XJBAPIAuthConfigSession,
 	accessToken string,
 	refreshToken string,
 ) map[string]interface{} {
@@ -444,9 +444,9 @@ const (
 const apiKeyLastUsedWriteInterval = time.Minute
 
 type authenticatedIdentity struct {
-	user    *xjb_api_user_model.User
-	session *xjb_api_auth_model.AuthSession
-	apiKey  *xjb_api_auth_model.AuthAPIKey
+	user    *xjb_api_user_model.XJBAPIUser
+	session *xjb_api_auth_model.XJBAPIAuthSession
+	apiKey  *xjb_api_auth_model.XJBAPIAuthAPIKey
 }
 
 type authenticatedIdentityContextKey struct{}
@@ -479,9 +479,9 @@ func requestCredential(ctx context.Context, params map[string]interface{}) strin
 	return tokenValue
 }
 
-// AuthCaller 带出本次调用的用户与凭证来源。身份是 UserID。
+// XJBAPIAuthCaller 带出本次调用的用户与凭证来源。身份是 UserID。
 // APIKeyID 是 key 行句柄，只在来源为 api_key 时有值，不是调用方身份。
-type AuthCaller struct {
+type XJBAPIAuthCaller struct {
 	UserID     string
 	AuthSource string
 	APIKeyID   string
@@ -498,8 +498,8 @@ func identityFromContext(ctx context.Context) (*authenticatedIdentity, error) {
 
 // callerFromIdentity 从已通过校验的身份取出 UserID 与凭证来源。
 // 来源为 api_key 时附带 key 行句柄，该句柄不是身份。
-func callerFromIdentity(identity *authenticatedIdentity) *AuthCaller {
-	caller := &AuthCaller{UserID: identity.user.UserID}
+func callerFromIdentity(identity *authenticatedIdentity) *XJBAPIAuthCaller {
+	caller := &XJBAPIAuthCaller{UserID: identity.user.UserID}
 	if identity.apiKey != nil {
 		caller.AuthSource = AuthSourceAPIKey
 		caller.APIKeyID = identity.apiKey.APIKeyID
@@ -510,7 +510,7 @@ func callerFromIdentity(identity *authenticatedIdentity) *AuthCaller {
 }
 
 // AuthenticatedCaller 读取本地账户门禁写入的用户与凭证来源；缺少身份时返回权限错误。
-func AuthenticatedCaller(ctx context.Context) (*AuthCaller, error) {
+func AuthenticatedCaller(ctx context.Context) (*XJBAPIAuthCaller, error) {
 	identity, err := identityFromContext(ctx)
 	if err != nil {
 		return nil, err
@@ -547,7 +547,7 @@ func AuthenticateRequest(ctx context.Context, abilityParams interface{}) (contex
 // 业务方法在 bridge 形态下用 AuthenticatedBridgePrincipal(ctx) 读身份
 // （jwt 形态用 AuthenticatedUser，两者身份形状不同：DB 用户行 vs 令牌 claims）。
 
-var currentBridgeVerifier *xjb_api_auth_bridge.BridgeTokenVerifier
+var currentBridgeVerifier *xjb_api_auth_bridge.XJBAPIAuthBridgeTokenVerifier
 
 type bridgePrincipalContextKey struct{}
 
@@ -600,8 +600,8 @@ func authenticateRequestWithBridge(ctx context.Context, abilityParams interface{
 
 // AuthenticatedBridgePrincipal 供业务方法读取 bridge 门禁下传的调用方身份；
 // bridge 形态下非 Public 方法执行时必有。
-func AuthenticatedBridgePrincipal(ctx context.Context) (*xjb_api_auth_bridge.VerifiedClaims, error) {
-	claims, ok := ctx.Value(bridgePrincipalContextKey{}).(*xjb_api_auth_bridge.VerifiedClaims)
+func AuthenticatedBridgePrincipal(ctx context.Context) (*xjb_api_auth_bridge.XJBAPIAuthBridgeClaims, error) {
+	claims, ok := ctx.Value(bridgePrincipalContextKey{}).(*xjb_api_auth_bridge.XJBAPIAuthBridgeClaims)
 	if !ok || claims == nil {
 		return nil, xjb_api_error_code.ErrPermissionDenied
 	}
@@ -611,8 +611,8 @@ func AuthenticatedBridgePrincipal(ctx context.Context) (*xjb_api_auth_bridge.Ver
 // authCredential 是验证后的本地用户凭证；session 与 apiKey 只有一个非空。
 type authCredential struct {
 	userID  string
-	session *xjb_api_auth_model.AuthSession
-	apiKey  *xjb_api_auth_model.AuthAPIKey
+	session *xjb_api_auth_model.XJBAPIAuthSession
+	apiKey  *xjb_api_auth_model.XJBAPIAuthAPIKey
 }
 
 // authAuthenticateUserRequest 按前缀分开校验：key_ 走 API key，其余走自签 JWT。
@@ -645,7 +645,7 @@ func authVerifyAPIKey(ctx context.Context, keyValue string) (*authCredential, er
 	if err != nil {
 		return nil, err
 	}
-	apiKey := &xjb_api_auth_model.AuthAPIKey{}
+	apiKey := &xjb_api_auth_model.XJBAPIAuthAPIKey{}
 	err = db.Where("key_hash = ?", xjb_api_auth_common.TokenHash(keyValue)).Take(apiKey).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, xjb_api_error_code.ErrPermissionDenied
@@ -669,7 +669,7 @@ func authVerifyAccessToken(ctx context.Context, tokenValue string) (*authCredent
 	if err != nil {
 		return nil, err
 	}
-	session := &xjb_api_auth_model.AuthSession{}
+	session := &xjb_api_auth_model.XJBAPIAuthSession{}
 	err = db.Where("session_id = ? AND user_id = ?", claims.SessionID, claims.UserID).
 		Take(session).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -703,7 +703,7 @@ func authLoadUserIdentity(ctx context.Context, credential *authCredential) (cont
 	if credential.apiKey != nil {
 		now := time.Now().UTC()
 		if credential.apiKey.LastUsedAt == nil || now.Sub(*credential.apiKey.LastUsedAt) >= apiKeyLastUsedWriteInterval {
-			update := db.Model(&xjb_api_auth_model.AuthAPIKey{}).
+			update := db.Model(&xjb_api_auth_model.XJBAPIAuthAPIKey{}).
 				Where("api_key_id = ? AND revoked_at IS NULL AND (last_used_at IS NULL OR last_used_at <= ?)", credential.apiKey.APIKeyID, now.Add(-apiKeyLastUsedWriteInterval)).
 				Update("last_used_at", now)
 			if update.Error != nil {
@@ -721,10 +721,23 @@ func authLoadUserIdentity(ctx context.Context, credential *authCredential) (cont
 
 // AuthenticatedUser 读取本地账户门禁写入的用户与会话；缺少身份时返回权限错误。
 // 凭证为 API key 时 session 为 nil。
-func AuthenticatedUser(ctx context.Context) (*xjb_api_user_model.User, *xjb_api_auth_model.AuthSession, error) {
+func AuthenticatedUser(ctx context.Context) (*xjb_api_user_model.XJBAPIUser, *xjb_api_auth_model.XJBAPIAuthSession, error) {
 	identity, err := identityFromContext(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	return identity.user, identity.session, nil
+}
+
+// AuthenticatedOwnerID 返回当前调用方的用户标识，两种鉴权形态通用：
+// jwt 形态取本地用户的 UserID，bridge 形态取令牌 claims 的 sub。缺少身份时返回权限错误。
+func AuthenticatedOwnerID(ctx context.Context) (string, error) {
+	if identity, err := identityFromContext(ctx); err == nil {
+		return identity.user.UserID, nil
+	}
+	claims, err := AuthenticatedBridgePrincipal(ctx)
+	if err != nil {
+		return "", err
+	}
+	return claims.UserID, nil
 }
