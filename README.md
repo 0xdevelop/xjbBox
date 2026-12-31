@@ -53,7 +53,7 @@ export PATH=$MUSL_CROSS_ROOT/bin:$PATH
 
 MySQL、PostgreSQL、SQLite 使用 GORM：`New(cfg)` 创建独立实例，`Instance().OpenWithConfig(cfg)` 打开默认单例，`Close()` 关闭连接池。
 
-需要在 MySQL、SQLite、PostgreSQL 之间切换时用 [xjb_storage](./xjb_storage)：`New(xjb_storage.XJBStorageDBTypeMysql, cfg)` 传入数据库类型枚举，业务代码只用 `DB(ctx)`，换库只改这一个值。传 `XJBStorageDBTypeUnknown` 时由配置里的 `primary` 决定。一个程序可以 `New` 多个实例，每个功能域用自己的，互不影响。判断唯一键冲突用 [xjb_orm_error](./xjb_orm/xjb_orm_error) 的 `IsDuplicateKey`，三种库通用。示例见 [xjb_storage_example_test.go](./xjb_storage/xjb_storage_example_test.go)。
+需要在 MySQL、SQLite、PostgreSQL 之间切换时用 [xjb_storage](./xjb_storage)：`New(xjb_storage.XJBStorageDBTypeMysql, cfg)` 传入数据库类型枚举，业务代码只用 `DB(ctx)`，换库只改这一个值。传 `XJBStorageDBTypeUnknown` 时由配置里的 `primary` 决定。一个程序可以 `New` 多个实例，每个功能域用自己的，互不影响；连同一个库的实例自动共用一个连接池。判断唯一键冲突用 [xjb_orm_error](./xjb_orm/xjb_orm_error) 的 `IsDuplicateKey`，三种库通用。示例见 [xjb_storage_example_test.go](./xjb_storage/xjb_storage_example_test.go)。
 
 Redis 使用 `New(cfg, prefix)` 创建独立实例，`SetupRedisConnection(cfg, prefix)` 初始化默认实例。
 

@@ -88,7 +88,7 @@ db, err := storage.DB(ctx)                                                   // 
 
 退出时先 `StopAPIServices()`，再 `storage.Close()`。
 
-API 服务只使用传给它的这个库。业务功能域需要隔离时，各自再 `xjb_storage.New` 一个实例，在业务方法里用自己的 `DB(ctx)`，同名表也不冲突。
+API 服务只使用传给它的这个库。业务功能域需要隔离时，各自再 `xjb_storage.New` 一个实例，在业务方法里用自己的 `DB(ctx)`，连不同的库时同名表也不冲突。连同一个库的实例共用一个连接池，不会多占连接。
 
 连接数缺省不限制。并发较高时请设置 `ConnMaxOpen`，并低于数据库自身的上限（PostgreSQL 缺省 100），否则会报 `too many clients`。
 

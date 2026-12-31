@@ -42,7 +42,7 @@ func ExampleNew() {
 	// Output: sqlite 1
 }
 
-// 一个功能域一个实例：各有自己的连接池和主库，表名相同也不冲突，各自负责关闭。
+// 一个功能域一个实例，各用各的库：表名相同也不冲突，各自负责关闭。
 func ExampleNew_domains() {
 	directory, err := os.MkdirTemp("", "xjb_storage")
 	if err != nil {

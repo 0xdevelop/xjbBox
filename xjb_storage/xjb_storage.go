@@ -3,10 +3,13 @@ Package xjb_storage 统一存储：初始化时传入数据库类型，业务代
 
 默认单例 + 多实例并存（对齐 xjb_orm_xxx）：
   - 单例：Instance() 取默认句柄，OpenWithConfig 打开
-  - 多实例：New 创建独立句柄，数量不限，各自持有连接池和主库类型，由创建方负责 Close
+  - 多实例：New 创建独立句柄，数量不限，各有主库类型和 GORM 句柄，由创建方负责 Close
 
-一个程序有多个功能域时，每个功能域各建一个实例：同名表、同名键不会冲突，关闭或换库也只影响自己。
-同一种数据库可以开多个。共用一个 Redis 时用 Prefix 区分；同一个 SQLite 文件只开一个实例，避免互相等锁。
+连接池属于数据库，不属于实例：配置相同的实例共用一个连接池，连接数上限对它们合计生效，
+最后一个实例 Close 时才真正断开。需要单独的连接池时，给出不同的连接池参数即可。
+一个程序有多个功能域时各建一个实例，关闭或换库只影响自己；连不同的库，同名表也不冲突。
+
+在一个事务里只用这个事务的句柄。再用别的实例访问同一个库，会等待自己占着的锁或连接。
 
 MySQL、SQLite、PostgreSQL 和 Redis 可以同时打开，传入的类型决定 DB(ctx) 返回哪一个。
 */
@@ -20,7 +23,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/0xdevelop/xjbBox/xjb_orm/xjb_orm_mysql"
 	"github.com/0xdevelop/xjbBox/xjb_orm/xjb_orm_postgres"
@@ -101,44 +103,64 @@ func (storage *XJBStorage) open(cfg XJBStorageConfig) error {
 	storage.primary = cfg.Primary
 	storage.databases = map[XJBStorageDBType]*gorm.DB{}
 	if cfg.Sqlite != nil {
-		if err := createSqliteDir(cfg.Sqlite.DBFilePath); err != nil {
-			return fmt.Errorf("xjb_storage: create sqlite directory: %w", err)
-		}
-		sqlite, err := xjb_orm_sqlite.New(cfg.Sqlite.XJBORMSqliteConfig)
+		db, release, err := openSqlite(cfg.Sqlite.XJBORMSqliteConfig)
 		if err != nil {
 			return fmt.Errorf("xjb_storage: open sqlite: %w", err)
 		}
-		storage.add(XJBStorageDBTypeSqlite, sqlite.SqliteDB, sqlite.Close)
+		storage.add(XJBStorageDBTypeSqlite, db, release)
 	}
 	if cfg.Mysql != nil {
-		mysql, err := xjb_orm_mysql.New(cfg.Mysql.XJBORMMysqlConfig)
+		engine := cfg.Mysql.XJBORMMysqlConfig
+		db, release, err := openDatabase(engine, func() (*gorm.DB, func() error, error) {
+			mysql, err := xjb_orm_mysql.New(engine)
+			if err != nil {
+				return nil, nil, err
+			}
+			return mysql.MysqlDB, mysql.Close, nil
+		})
 		if err != nil {
 			return fmt.Errorf("xjb_storage: open mysql: %w", err)
 		}
-		storage.add(XJBStorageDBTypeMysql, mysql.MysqlDB, mysql.Close)
+		storage.add(XJBStorageDBTypeMysql, db, release)
 	}
 	if cfg.Postgres != nil {
-		postgres, err := xjb_orm_postgres.New(cfg.Postgres.XJBORMPostgresConfig)
+		engine := cfg.Postgres.XJBORMPostgresConfig
+		db, release, err := openDatabase(engine, func() (*gorm.DB, func() error, error) {
+			postgres, err := xjb_orm_postgres.New(engine)
+			if err != nil {
+				return nil, nil, err
+			}
+			return postgres.PostgresDB, postgres.Close, nil
+		})
 		if err != nil {
 			return fmt.Errorf("xjb_storage: open postgresql: %w", err)
 		}
-		storage.add(XJBStorageDBTypePostgres, postgres.PostgresDB, postgres.Close)
+		storage.add(XJBStorageDBTypePostgres, db, release)
 	}
 	if cfg.Redis != nil {
-		redis, err := xjb_redis.New(cfg.Redis.RedisConfig, cfg.Redis.Prefix)
+		type redisKey struct {
+			config xjb_redis.RedisConfig
+			prefix string
+		}
+		key := redisKey{cfg.Redis.RedisConfig, cfg.Redis.Prefix}
+		redis, release, err := usePool(key, func() (*xjb_redis.XJBRedis, func() error, error) {
+			redis, err := xjb_redis.New(key.config, key.prefix)
+			if err != nil {
+				return nil, nil, err
+			}
+			return redis, redis.Close, nil
+		})
 		if err != nil {
 			return fmt.Errorf("xjb_storage: open redis: %w", err)
 		}
 		storage.redis = redis
 		storage.redisAsDB = cfg.Redis.Database
-		storage.closers = append(storage.closers, redis.Close)
+		storage.closers = append(storage.closers, release)
 	}
 	return nil
 }
 
 func (storage *XJBStorage) add(dbType XJBStorageDBType, db *gorm.DB, closer func() error) {
-	// 各数据库统一用 UTC 写自动时间列，换库后时间含义不变。
-	db.Config.NowFunc = func() time.Time { return time.Now().UTC() }
 	storage.databases[dbType] = db
 	storage.closers = append(storage.closers, closer)
 }
@@ -216,12 +238,24 @@ func (storage *XJBStorage) RedisDatabase() (*xjb_redis.XJBRedis, error) {
 	return storage.redis, nil
 }
 
-// createSqliteDir 创建库文件所在目录。路径可以带 driver 的 DSN 参数，内存库不建目录。
-func createSqliteDir(dsn string) error {
-	path, query, _ := strings.Cut(dsn, "?")
-	path = strings.TrimPrefix(path, "file:")
-	if path == "" || path == ":memory:" || strings.Contains(query, "mode=memory") {
-		return nil
+func openSqlite(engine xjb_orm_sqlite.XJBORMSqliteConfig) (*gorm.DB, func() error, error) {
+	inMemory := sqliteInMemory(engine.DBFilePath)
+	if !inMemory {
+		path, _, _ := strings.Cut(engine.DBFilePath, "?")
+		if err := os.MkdirAll(filepath.Dir(strings.TrimPrefix(path, "file:")), 0o755); err != nil {
+			return nil, nil, err
+		}
+		engine.DBFilePath = sqliteWaitForLock(engine.DBFilePath)
 	}
-	return os.MkdirAll(filepath.Dir(path), 0o755)
+	var key interface{} = engine
+	if inMemory {
+		key = new(int) // 每次都不同，不与其他实例共用
+	}
+	return openDatabase(key, func() (*gorm.DB, func() error, error) {
+		sqlite, err := xjb_orm_sqlite.New(engine)
+		if err != nil {
+			return nil, nil, err
+		}
+		return sqlite.SqliteDB, sqlite.Close, nil
+	})
 }
