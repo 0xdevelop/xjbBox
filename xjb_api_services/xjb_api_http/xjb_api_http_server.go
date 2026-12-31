@@ -26,6 +26,7 @@ type XJBAPIHTTPServer struct {
 	Scheme string
 
 	server *http.Server
+	served chan struct{}
 }
 
 // Start 监听端口并在后台提供服务。端口被占用时立即返回错误。
@@ -38,10 +39,12 @@ func (httpServer *XJBAPIHTTPServer) Start(bindAddress string, port int, handler 
 		return err
 	}
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: readHeaderTimeout}
-	httpServer.server = server
+	served := make(chan struct{})
+	httpServer.server, httpServer.served = server, served
 	xjb_log.LogInfof("%s server %s", httpServer.Name,
 		xjb_api_config.ApiListenServingLine(httpServer.Scheme, bindAddress, port, listener.Addr().String()))
 	go func() {
+		defer close(served)
 		if serveErr := server.Serve(listener); !errors.Is(serveErr, http.ErrServerClosed) {
 			xjb_log.LogErrorf("%s server stopped unexpectedly: %v", httpServer.Name, serveErr)
 		}
@@ -49,7 +52,7 @@ func (httpServer *XJBAPIHTTPServer) Start(bindAddress string, port int, handler 
 	return nil
 }
 
-// Stop 等在途请求结束。超过宽限期后断开剩余连接，让仍在执行的请求收到取消信号。未启动时不做任何事。
+// Stop 等在途请求结束并释放端口后返回。超过宽限期后断开剩余连接，让仍在执行的请求收到取消信号。未启动时不做任何事。
 func (httpServer *XJBAPIHTTPServer) Stop() {
 	if httpServer.server == nil {
 		return
@@ -60,6 +63,7 @@ func (httpServer *XJBAPIHTTPServer) Stop() {
 		xjb_log.LogErrorf("%s server did not stop in time, closing connections: %v", httpServer.Name, err)
 		_ = httpServer.server.Close()
 	}
-	httpServer.server = nil
+	<-httpServer.served
+	httpServer.server, httpServer.served = nil, nil
 	xjb_log.LogInfof("%s server stopped", httpServer.Name)
 }

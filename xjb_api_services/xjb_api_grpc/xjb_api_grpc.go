@@ -26,7 +26,10 @@ const (
 	grpcMaxSendMessageSize    = 8 << 20
 )
 
-var grpcServer *grpc.Server
+var (
+	grpcServer *grpc.Server
+	grpcServed chan struct{}
+)
 
 type apiServer struct {
 	xjb_api_grpc_protobuf.UnimplementedAPIServiceServer
@@ -116,8 +119,10 @@ func StartAPIServiceWithGRPC(config *xjb_api_config.XJBAPIConfigGRPC) error {
 	}
 
 	server := newGRPCServer()
-	grpcServer = server
+	served := make(chan struct{})
+	grpcServer, grpcServed = server, served
 	go func() {
+		defer close(served)
 		xjb_log.LogInfof("gRPC server %s", xjb_api_config.ApiListenServingLine("tcp", config.BindAddress, config.Port, listener.Addr().String()))
 		if serveErr := server.Serve(listener); serveErr != nil &&
 			!errors.Is(serveErr, grpc.ErrServerStopped) {
@@ -130,6 +135,7 @@ func StartAPIServiceWithGRPC(config *xjb_api_config.XJBAPIConfigGRPC) error {
 	return nil
 }
 
+// StopAPIServiceWithGRPC 等在途调用结束并释放端口后返回，超过 5 秒强制断开。未启动时不做任何事。
 func StopAPIServiceWithGRPC() {
 	server := grpcServer
 	if server == nil {
@@ -150,5 +156,6 @@ func StopAPIServiceWithGRPC() {
 		server.Stop()
 		xjb_log.LogErrorf("gRPC server forced to stop after timeout")
 	}
-	grpcServer = nil
+	<-grpcServed
+	grpcServer, grpcServed = nil, nil
 }
