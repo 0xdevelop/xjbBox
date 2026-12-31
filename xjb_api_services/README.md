@@ -88,6 +88,8 @@ db, err := storage.DB(ctx)                                                   // 
 
 退出时先 `StopAPIServices()`，再 `storage.Close()`。
 
+API 服务只使用传给它的这个库。业务功能域需要隔离时，各自再 `xjb_storage.New` 一个实例，在业务方法里用自己的 `DB(ctx)`，连不同的库时同名表也不冲突。连同一个库的实例共用一个连接池，不会多占连接。
+
 连接数缺省不限制。并发较高时请设置 `ConnMaxOpen`，并低于数据库自身的上限（PostgreSQL 缺省 100），否则会报 `too many clients`。
 
 ## 调用流程
@@ -159,6 +161,12 @@ flowchart LR
 父包带子包，名字逐级展开。目录、包、文件和结构体用同一条规则：`xjb_api_auth/xjb_api_auth_config` 里是 `XJBAPIAuthConfig`、`XJBAPIAuthConfigSession`。入口包只装配直属子包，更深的层级由各父包负责。`TestPackageTreeConvention` 会检查目录、文件、包名和入口包的装配层级。
 
 改动涉及数据库事务时，先读后写的事务统一用 `xjb_api_database.WriteTransaction`，它处理了 SQLite 锁升级失败和 MySQL 间隙锁死锁。并发测试默认只跑 SQLite，设 `XJB_API_TEST_MYSQL_DSN` 指向一个空库后会加跑 MySQL。
+
+`TestCallCube` 用“调用方 × 并发调用 × 轮次”的立方体检查身份、参数、响应、写入和任务不串、不丢、不重。缺省边长 8；改动并发、鉴权或任务相关代码后，用下面的命令跑满一百万次，`GOMAXPROCS` 可以限制占用：
+
+```bash
+GOMAXPROCS=5 XJB_API_TEST_CUBE=100 go test ./xjb_api_services -run TestCallCube -v -timeout 30m
+```
 
 内置方法和宿主方法是同一个类型、走同一次注册。新增业务不需要改这里的任何包。gRPC 生成文件只能用 `xjb_api_grpc/gen_proto.sh` 生成，手改会让引用方启动即崩溃。
 

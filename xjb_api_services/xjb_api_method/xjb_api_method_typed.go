@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_error_code"
 	"github.com/google/jsonschema-go/jsonschema"
@@ -64,10 +65,14 @@ func schemaMap(schema *jsonschema.Schema) (map[string]interface{}, error) {
 	return decoded, err
 }
 
+// 校验库的错误带有逐层路径，如 validating root: validating /properties/limit: type: …，只留参数名和原因。
+var validationPath = strings.NewReplacer("validating root: ", "", "validating /properties/", "", "required: missing properties: ", "missing ",
+	"unexpected additional properties ", "unknown ")
+
 // invalidArguments 沿用通用错误码，并告诉调用方具体哪里不对。
 func invalidArguments(cause error) error {
 	return &xjb_api_error_code.XJBAPIError{
 		Code:    xjb_api_error_code.InvalidArguments,
-		Message: xjb_api_error_code.ErrInvalidArguments.Message + ": " + cause.Error(),
+		Message: xjb_api_error_code.ErrInvalidArguments.Message + ": " + validationPath.Replace(cause.Error()),
 	}
 }

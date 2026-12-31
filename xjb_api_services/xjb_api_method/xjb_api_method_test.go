@@ -33,16 +33,20 @@ func TestNewDescribesAndChecksArguments(t *testing.T) {
 	if input, ok := got.(searchInput); err != nil || !ok || input.Keyword != "sdk" || input.Limit != 5 || len(input.Tags) != 1 {
 		t.Fatalf("got %+v err %v", got, err)
 	}
-	for name, arguments := range map[string]map[string]interface{}{
-		"missing required": nil,
-		"unknown argument": {"keyword": "sdk", "keywrod": "typo"},
-		"wrong type":       {"keyword": 7.0},
-		"not an integer":   {"keyword": "sdk", "limit": 1.5},
+	for name, test := range map[string]struct {
+		arguments map[string]interface{}
+		reason    string
+	}{
+		"missing required": {nil, `missing ["keyword"]`},
+		"unknown argument": {map[string]interface{}{"keyword": "sdk", "keywrod": "typo"}, `unknown ["keywrod"]`},
+		"wrong type":       {map[string]interface{}{"keyword": 7.0}, "keyword: "},
+		"not an integer":   {map[string]interface{}{"keyword": "sdk", "limit": 1.5}, "limit: "},
 	} {
-		_, err = method.Execute(context.Background(), arguments)
+		_, err = method.Execute(context.Background(), test.arguments)
 		businessErr, ok := xjb_api_error_code.As(err)
-		if !ok || businessErr.Code != xjb_api_error_code.InvalidArguments || businessErr.Message == xjb_api_error_code.ErrInvalidArguments.Message {
-			t.Errorf("%s: want invalid arguments with a reason, got %v", name, err)
+		if !ok || businessErr.Code != xjb_api_error_code.InvalidArguments || !strings.Contains(businessErr.Message, test.reason) ||
+			strings.Contains(businessErr.Message, "validating") {
+			t.Errorf("%s: message = %v, want a readable reason with %q", name, err, test.reason)
 		}
 	}
 }
