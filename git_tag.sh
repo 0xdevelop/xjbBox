@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 发版：检查本地代码后触发 Actions 的 Release，不改文件也不提交。流程说明见 docs/runner.md。
+# 发版：算出版本号并触发 Actions 的 Release，不改文件也不提交。流程说明见 docs/runner.md。
 # 用法：./git_tag.sh 或 ./git_tag.sh custom vX.Y.Z。被 source 时只提供函数。
 set -euo pipefail
 branch='main'
@@ -48,10 +48,27 @@ release_marker() {
     [[ -z ${2:-} || ${BASH_REMATCH[2]} == "$2" ]] || return 1
 }
 
+highest_tag() {
+    local refs
+    refs=$(release_retry release_read git ls-remote --refs "$remote" 'refs/tags/v*') || return 1
+    awk '$2~/^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/ {print substr($2,11)}' <<< "$refs" | sort -V | tail -1
+}
+
+next_version() {
+    local major minor patch
+    IFS=. read -r major minor patch <<< "${1#v}"
+    patch=$((patch + 1))
+    if (( patch == 1000 )); then patch=0; minor=$((minor + 1)); fi
+    if (( minor == 1000 )); then minor=0; major=$((major + 1)); fi
+    echo "v$major.$minor.$patch"
+}
+
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 cd "$(dirname "$0")"
 case "${1:-auto}:$#" in
-    auto:0|auto:1) next='' ;;
+    auto:0|auto:1)
+        highest=$(highest_tag)
+        next=$(next_version "${highest:-$(release_version < "$config")}") ;;
     custom:1|custom:2)
         next=${2:-}
         [[ -n $next ]] || read -r -p "当前 $(release_version < "$config")，新版本号 " next
@@ -68,7 +85,5 @@ repo=$(git remote get-url "$remote" | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.
 access=$(release_retry release_read gh api "repos/$repo" --jq '"\(.fork) \(.permissions.push)"') ||
     { echo "读不到 $repo，请先执行 gh auth login" >&2; exit 1; }
 [[ $access == 'false true' ]] || { echo "$repo 是 fork，或当前账号没有写权限，不能发版" >&2; exit 1; }
-go vet ./...
-go test ./...
 gh workflow run release.yml --repo "$repo" --ref "$branch" -f "version=$next" -f "sha=$sha"
-echo "已触发发版，进度见 https://github.com/$repo/actions/workflows/release.yml"
+echo "已触发 $next 发版，进度见 https://github.com/$repo/actions/workflows/release.yml"

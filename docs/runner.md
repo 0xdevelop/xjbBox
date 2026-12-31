@@ -4,18 +4,19 @@
 
 ## 发版
 
-在最新的 main 上执行 `./git_tag.sh`，它只检查并触发 Actions 的 Release，不改文件也不提交。需要登录过 `gh` 且有写权限，也可以在 Actions 页面手动运行 Release。指定版本用 `./git_tag.sh custom vX.Y.Z`。
+合并后，在最新的 main 上执行 `./git_tag.sh`，它只算出版本号并触发 Actions 的 Release，不改文件也不提交。需要登录过 `gh` 且有写权限，也可以在 Actions 页面手动运行 Release。指定版本用 `./git_tag.sh custom vX.Y.Z`。
 
 | 步骤 | 做什么 | 失败时 |
 |---|---|---|
-| Prepare | 算出版本号，生成改好 `ProjectVersion` 和 changelog 的升版提交，只存在流水线里 | 仓库没有变化 |
-| Testing | 四个平台测试这个升版提交 | 仓库没有变化，修好后重新发版，仍用同一个版本号 |
-| Release | 把同一个提交和版本标签一次推上 main，再发布 Release、移动 `latest` | main 有新提交时不写入，重新发版即可；已写入后中断的，点 Re-run failed jobs 接着发布 |
-| RemoveOldRelease | 只保留最近两个版本 | 不影响已发布的版本 |
+| Prepare | 查这个提交在 main 上的测试结果，还在测就等它结束；生成改好 `ProjectVersion` 和 changelog 的升版提交，只存在流水线里 | 仓库没有变化，修好后重新发版，仍用同一个版本号 |
+| Testing | main 上没有测试记录时才执行，四个平台测试升版提交 | 同上 |
+| Release | 建好 Release 草稿，把升版提交和版本标签一次推上 main，再公开 Release、移动 `latest` | main 有新提交时不写入，重新发版即可；已写入后中断的，点 Re-run failed jobs 接着发布 |
+| RemoveOldRelease | 只保留最近两个版本 | 不影响发版结果 |
 
+- 升版提交只改版本号和 changelog，所以 main 上测过的提交不再重复测试，不用再排 Mac。
 - 不要手动改 `ProjectVersion` 或新建 `changelog/v*.md`，两者都由流水线写入。
 - changelog 从最近一次成功的 Release 算起，中间发布失败的改动会一并列出。
-- 发版期间不要往 main 合并，否则这次发版会停下。
+- 发版期间不要往 main 合并，否则这次发版会停下，也不再重排。
 - 升版提交的作者是触发发版的人。fork 不会发版。
 
 ## runner 的选择
