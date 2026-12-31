@@ -44,4 +44,10 @@ jobs:
         env:
           CGO_ENABLED: '1'
           GOARCH: amd64
-        run: go test ./...
+        run: |
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            go test ./...
+          else
+            echo "::warning::这台机器没有 Rosetta，Intel 版只编译链接，不运行"
+            go test -exec /usr/bin/true ./...
+          fi
