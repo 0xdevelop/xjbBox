@@ -58,7 +58,7 @@ func newDeliveryFixture(t *testing.T, emailConfig *xjb_api_auth_config.XJBAPIAut
 	})
 	interval := 60
 	xjb_api_auth_config.CurrentCfgAuth = &xjb_api_auth_config.XJBAPIAuthConfig{Email: emailConfig, Verification: &xjb_api_auth_config.XJBAPIAuthConfigVerification{CodeTTLSeconds: 600, MaxAttempts: 3, SendIntervalSeconds: &interval, HourlySendLimit: 5, CodeHashSecret: "fixture-only-32-character-secret-hash-key"}}
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "verification.db")), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "verification.db")+"?_journal_mode=WAL"), &gorm.Config{})
 	if err != nil {
 		t.Fatal("SQLite fixture setup failed")
 	}

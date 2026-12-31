@@ -119,7 +119,7 @@ func TestReportsFromASupersededAttemptAreRejected(t *testing.T) {
 
 func openTaskDB(t *testing.T, config *XJBAPIAsyncTaskConfig) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "task.db")), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "task.db")+"?_journal_mode=WAL"), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

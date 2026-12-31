@@ -245,7 +245,7 @@ func openSqlite(engine xjb_orm_sqlite.XJBORMSqliteConfig) (*gorm.DB, func() erro
 		if err := os.MkdirAll(filepath.Dir(strings.TrimPrefix(path, "file:")), 0o755); err != nil {
 			return nil, nil, err
 		}
-		engine.DBFilePath = sqliteWaitForLock(engine.DBFilePath)
+		engine.DBFilePath = sqliteDSN(engine.DBFilePath)
 	}
 	var key interface{} = engine
 	if inMemory {

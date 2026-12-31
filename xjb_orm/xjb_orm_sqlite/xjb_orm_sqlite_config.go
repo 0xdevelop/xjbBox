@@ -3,8 +3,11 @@ package xjb_orm_sqlite
 import (
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/0xdevelop/xjbBox/xjb_orm/xjb_orm_write_queue"
 )
 
 const defaultSqliteConnMaxIdle = 1
@@ -52,6 +55,21 @@ func (cfg *XJBORMSqliteConfig) poolParams() (maxOpen int, maxIdle int, idleTime 
 		maxIdle = defaultSqliteConnMaxIdle
 	}
 	return maxOpen, maxIdle, idleTime
+}
+
+// busyTimeout 返回 DSN 里的 _busy_timeout（或 _timeout），没写时用缺省值。写错的值由 driver 打开时报错。
+func (cfg *XJBORMSqliteConfig) busyTimeout() time.Duration {
+	_, query, _ := strings.Cut(cfg.DBFilePath, "?")
+	params, err := url.ParseQuery(query)
+	if err != nil {
+		return xjb_orm_write_queue.DefaultWait
+	}
+	for _, name := range []string{"_timeout", "_busy_timeout"} {
+		if milliseconds, err := strconv.Atoi(params.Get(name)); err == nil {
+			return max(0, time.Duration(milliseconds)*time.Millisecond)
+		}
+	}
+	return xjb_orm_write_queue.DefaultWait
 }
 
 // sqliteMemoryPrivate 判断每个连接各自持有数据库的内存 DSN。

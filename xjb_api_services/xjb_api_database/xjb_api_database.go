@@ -9,7 +9,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/0xdevelop/xjbBox/xjb_orm/xjb_orm_write_queue"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -31,6 +33,15 @@ func Set(db *gorm.DB) error {
 	configCopy.DisableNestedTransaction = false
 	session := db.Session(&gorm.Session{NewDB: true})
 	session.Config = &configCopy
+	if db.Dialector.Name() == "sqlite" {
+		// 宿主没用 xjb_storage 打开时，API 自己的写入也要排队。
+		pool, err := xjb_orm_write_queue.Of(db)
+		if err != nil {
+			return err
+		}
+		configCopy.ConnPool = pool
+		session.Statement = &gorm.Statement{DB: session, ConnPool: pool, Context: context.Background(), Clauses: map[string]clause.Clause{}}
+	}
 	currentDB = session
 	return nil
 }

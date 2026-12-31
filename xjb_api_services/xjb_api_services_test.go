@@ -15,12 +15,12 @@ import (
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_error_code"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_grpc/xjb_api_grpc_protobuf"
 	"github.com/0xdevelop/xjbBox/xjb_api_services/xjb_api_user"
+	"github.com/0xdevelop/xjbBox/xjb_storage"
 	"github.com/coder/websocket"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/structpb"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
@@ -230,15 +230,17 @@ func testOptions(db *gorm.DB, ports []int) XJBAPIOptions {
 
 func openSDKTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "sdk.db")), &gorm.Config{})
+	storage, err := xjb_storage.New(xjb_storage.XJBStorageDBTypeSqlite, xjb_storage.XJBStorageConfig{
+		Sqlite: &xjb_storage.XJBStorageConfigSqlite{Path: filepath.Join(t.TempDir(), "sdk.db")},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sqlDB, err := db.DB()
+	t.Cleanup(func() { _ = storage.Close() })
+	db, err := storage.DB(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
 	return db
 }
 

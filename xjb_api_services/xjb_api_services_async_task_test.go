@@ -195,14 +195,21 @@ func TestAsyncTaskBacklogRunsOnceAndConcurrently(t *testing.T) {
 	var mutex sync.Mutex
 	executed := map[string]int{}
 	running, peak := 0, 0
+	overlapped, overlapOnce := make(chan struct{}), sync.Once{}
 	startAsync(t, asyncOptions(db, port, asyncMethod("host.job", func(ctx context.Context, _ map[string]interface{}) (interface{}, error) {
 		task := AsyncTask(ctx)
 		mutex.Lock()
 		executed[task.TaskID]++
 		running++
-		peak = max(peak, running)
+		if peak = max(peak, running); peak == 2 {
+			overlapOnce.Do(func() { close(overlapped) })
+		}
 		mutex.Unlock()
-		time.Sleep(20 * time.Millisecond)
+		// 等到真有两个任务同时在跑才放行，不靠耗时碰运气：逐个执行的话这里会等满时限，最后 peak 仍是 1。
+		select {
+		case <-overlapped:
+		case <-time.After(5 * time.Second):
+		}
 		mutex.Lock()
 		running--
 		mutex.Unlock()
