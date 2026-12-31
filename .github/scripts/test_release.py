@@ -1,296 +1,220 @@
-"""用本地裸仓和模拟的 gh 检查 git_tag.sh 与 release.sh。用法：python3 .github/scripts/test_release.py"""
-import json, os, pathlib, shutil, subprocess, sys, tempfile, unittest
+"""用本地裸仓和模拟的 gh 检查 release.sh 与 git_tag.sh。用法：python3 .github/scripts/test_release.py"""
+import os, pathlib, re, subprocess, tempfile, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
-FAKE_GH = r'''#!/usr/bin/env python3
-import json, os, subprocess, sys
-path = os.environ["FAKE_STATE"]
-state = json.load(open(path))
-args = sys.argv[1:]
-state["log"].append(" ".join(args[:2]))
-def done(code=0):
-    json.dump(state, open(path, "w")); sys.exit(code)
-def option(name): return args[args.index(name) + 1]
-def reply(body):
-    out = subprocess.run(["jq", "-r", option("--jq")], input=json.dumps(body), text=True, capture_output=True, check=True).stdout
-    sys.stdout.write(out); done()
-if args[0] == "api" and "/workflows/test.yml/runs?" in args[1]:
-    assert "event=push" in args[1] and "branch=main" in args[1]
-    runs = state["tests"]
-    run = runs.pop(0) if len(runs) > 1 else runs[0]
-    state["asked"].append(args[1].split("head_sha=")[1].split("&")[0])
-    reply({"workflow_runs": [{"id": 9, "status": run[0], "conclusion": run[1]}] if run else []})
-if args[0] == "api" and "/actions/runs/9/jobs" in args[1]:
-    reply({"jobs": state["jobs"]})
-if args[0] == "api":
-    print(state["access"]); done()
-if args[:2] == ["workflow", "run"]:
-    state["dispatch"] = args[2:]; done()
-if args[:2] == ["release", "list"]:
-    drafts = {} if "--exclude-drafts" in args else state["drafts"]
-    reply([{"tagName": tag, "isDraft": tag in drafts} for tag in [*drafts, *state["releases"]]])
-if args[:2] == ["release", "create"]:
-    assert "--draft" in args and args[2] not in state["drafts"] and args[2] not in state["releases"]
-    state["drafts"][args[2]] = open(option("--notes-file")).read(); done()
-if args[:2] == ["release", "edit"] and "--notes-file" in args:
-    state["drafts"][args[2]] = open(option("--notes-file")).read(); done()
-if args[:2] == ["release", "edit"]:
-    if state["publish_failures"]:
-        state["publish_failures"] -= 1; done(1)
-    assert "--draft=false" in args
-    subprocess.run(["git", "-C", os.environ["FAKE_REMOTE"], "rev-parse", "--verify", "-q", "refs/tags/" + args[2]], check=True, stdout=2)
-    if args[2] in state["drafts"]:
-        state["releases"][args[2]] = state["drafts"].pop(args[2])
-    assert args[2] in state["releases"]; done()
-if args[:2] == ["release", "delete"] and "--cleanup-tag" not in args:
-    del state["drafts"][args[2]]; done()
-if args[:2] == ["release", "delete"]:
-    del state["releases"][args[2]]
-    subprocess.run(["git", "-C", os.environ["FAKE_REMOTE"], "tag", "-d", args[2]], check=True, stdout=2); done()
-sys.exit("unexpected gh " + " ".join(args))
+# 用固定的配置替换本仓配置，所以这个文件各仓逐字相同
+CONFIG = {
+    "release.sh": {"prebuild": ".github/scripts/platform.sh sdk", "prebuild_files": "libs/sdk bridge", "check": "",
+                   "build": ".github/scripts/platform.sh package", "keep": "2"},
+    "git_tag.sh": {"config": "config/config.go", "key": "ProjectVersion"},
+}
+
+# Release 的状态存在 $STATE/<版本>：true 是草稿，false 已公开
+GH = r'''#!/usr/bin/env bash
+echo "$*" >> "$STATE/log"
+case "$1 $2" in
+    "release list") ls "$STATE" | grep '^v' ;;
+    "release delete") rm "$STATE/$3" ;;
+    "release create") [[ ! -e $STATE/$3 && $4 == --draft ]] && echo true > "$STATE/$3" && [[ -z ${FAIL_UPLOAD:-} ]] ;;
+    "release edit")
+        [[ -z ${FAIL_PUBLISH:-} && -e $STATE/$3 && $4 == --draft=false ]] && git ls-remote --exit-code origin "refs/tags/$3" >/dev/null &&
+            echo false > "$STATE/$3" ;;
+esac
 '''
+PLATFORM = r'''
+case "$1" in
+    sdk) mkdir -p libs/sdk/$TARGET_OS; echo "$LIB" > libs/sdk/$TARGET_OS/lib.a; echo "${HEADER:-same}" > libs/sdk/common.h; [[ -z ${STRAY:-} ]] || echo x > code.txt ;;
+    package) grep -q "$VERSION" config/config.go && [[ -z ${FAIL_BUILD:-} ]] ;;
+esac
+'''
+
+
+def configure(script, values):
+    for key, value in values.items():
+        script, count = re.subn(rf"(?m)^{key}=('[^']*'|\S*)", lambda _: f"{key}='{value}'", script)
+        assert count == 1, key
+    return script
 
 
 class Release(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = pathlib.Path(directory.name)
-        self.remote = self.root / "o" / "r.git"
-        self.state = self.root / "state.json"
-        tools = self.root / "bin"
-        tools.mkdir()
-        for name, body in {"gh": FAKE_GH, "sleep": "#!/bin/sh\n"}.items():
-            (tools / name).write_text(body)
-            (tools / name).chmod(0o755)
-        self.env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "FAKE_STATE": str(self.state),
-                    "FAKE_REMOTE": str(self.remote), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-                    "GITHUB_REPOSITORY": "o/r", "GITHUB_ACTOR": "someone", "GITHUB_ACTOR_ID": "7"}
-        self.save(releases={}, log=[], access="false true", publish_failures=0, drafts={},
-                  tests=[["completed", "success"]], jobs=[], asked=[])
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name)
+        for name, body in {"bin/gh": GH, "bin/sleep": "#!/bin/sh\n"}.items():
+            self.write(self.root / name, body).chmod(0o755)
+        self.state = self.root / "state"
+        self.state.mkdir()
+        self.remote = self.root / "o/r.git"
+        self.env = {**os.environ, "PATH": f"{self.root}/bin:{os.environ['PATH']}", "STATE": str(self.state), "GITHUB_ACTIONS": "true",
+                    "GITHUB_OUTPUT": str(self.root / "output"), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                    **{f"GIT_{role}_{key}": "t@example.invalid" for role in ("AUTHOR", "COMMITTER") for key in ("NAME", "EMAIL")}}
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", self.remote], check=True, env=self.env)
-        self.dev = self.clone("dev")
-        for name in ("git_tag.sh", ".github/release.sh"):
-            (self.dev / name).parent.mkdir(exist_ok=True)
-            shutil.copy(ROOT / name, self.dev / name)
-        (self.dev / "config").mkdir()
-        self.config = 'package config\n\nconst (\n\tProjectName    = "r"\n\tProjectVersion = "v0.1.2"\n)\n'
-        (self.dev / "config/config.go").write_text(self.config)
-        self.commit("feat: first")
-        self.published = self.head()
-        self.git(self.dev, "push", "-q", "origin", "HEAD:refs/tags/v0.1.2", "HEAD:refs/tags/latest")
-        self.save(releases={"v0.1.2": "old"})
-        self.commit("feat: second")
+        self.dev = self.clone()
+        for name, values in CONFIG.items():
+            self.write(self.dev / name, configure((ROOT / name).read_text(), values)).chmod(0o755)
+        self.write(self.dev / ".github/scripts/platform.sh", PLATFORM)
+        self.write(self.dev / "bridge/keep", "")
+        self.write(self.dev / "config/config.go", 'const (\n\tProjectName    = "r"\n\tProjectVersion = "v0.0.9"\n)\n')
+        self.push("first")
+        self.git(self.dev, "push", "-q", "origin", "HEAD:refs/tags/v0.0.9", "HEAD:refs/tags/latest")
+        self.push("feat: second")
 
-    def save(self, **values):
-        state = json.loads(self.state.read_text()) if self.state.exists() else {}
-        self.state.write_text(json.dumps({**state, **values}))
-
-    def load(self, key):
-        return json.loads(self.state.read_text())[key]
+    def write(self, path, body):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body)
+        return path
 
     def git(self, where, *args):
-        return subprocess.run(["git", "-C", str(where), *args], check=True, text=True, capture_output=True, env=self.env).stdout.strip()
+        place = [f"--git-dir={where}"] if where == self.remote else ["-C", str(where)]
+        return subprocess.run(["git", *place, *args], check=True, text=True, capture_output=True, env=self.env).stdout.strip()
 
-    def clone(self, name, *options):
-        subprocess.run(["git", "clone", "-q", *options, self.remote.as_uri(), self.root / name], check=True, env=self.env, stderr=subprocess.DEVNULL)
-        return self.root / name
+    def clone(self):
+        where = pathlib.Path(tempfile.mkdtemp(dir=self.root))
+        subprocess.run(["git", "clone", "-q", self.remote, where], check=True, env=self.env, capture_output=True)
+        return where
 
-    def commit(self, message):
-        with open(self.dev / "code.txt", "a") as file:
-            file.write(message + "\n")
+    def push(self, message):
+        self.write(self.dev / "code.txt", message)
         self.git(self.dev, "add", ".")
-        self.git(self.dev, "-c", "user.name=dev", "-c", "user.email=dev@example.com", "commit", "-q", "-m", message)
+        self.git(self.dev, "commit", "-q", "-m", message)
         self.git(self.dev, "push", "-q", "origin", "HEAD:main")
 
-    def head(self):
-        return self.git(self.dev, "rev-parse", "HEAD")
-
     def refs(self):
-        return dict(reversed(line.split()) for line in self.git(self.remote, "show-ref").splitlines())
+        return self.git(self.remote, "show-ref")
 
-    def run_script(self, where, *args, code=0, **env):
-        result = subprocess.run(["bash", *args], cwd=where, text=True, capture_output=True, timeout=60, env={**self.env, **env})
-        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+    def run_step(self, where, *args, ok=True, script="./release.sh", stdin="", **env):
+        result = subprocess.run(["bash", script, *args], cwd=where, text=True, input=stdin, capture_output=True, env={**self.env, **env})
+        self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
-    def prepare(self, code=0, **env):
-        """相当于 Prepare 任务，返回它的输出"""
-        job, output = self.clone(f"prepare{len(list(self.root.iterdir()))}"), self.root / "output"
-        output.write_text("")
-        text = self.run_script(job, ".github/release.sh", "prepare", code=code, GITHUB_OUTPUT=str(output),
-                               GITHUB_STEP_SUMMARY=str(self.root / "summary"), **env)
-        if code:
-            return text
-        self.bundle = job / "release.bundle"
-        self.outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
-        self.base = self.git(job, "rev-parse", "HEAD^")
-        return self.outputs
-
-    def publish(self, code=0, step="publish"):
-        """相当于 Release 任务，检出的是触发发版的提交"""
-        job = self.clone(f"publish{len(list(self.root.iterdir()))}")
-        self.git(job, "checkout", "-q", "--detach", self.base)
-        shutil.copy(self.bundle, job)
-        return self.run_script(job, ".github/release.sh", step, code=code, GITHUB_SHA=self.base,
-                               VERSION=self.outputs["version"], CANDIDATE=self.outputs["sha"])
+    def pin(self, **env):
+        """相当于 Pin 任务，返回后面任务检出用的仓库和版本号"""
+        job = self.clone()
+        self.run_step(job, "pin", **env)
+        self.git(job, "checkout", "-q", "--", ".")
+        return job, (self.root / "output").read_text().split("version=")[-1].strip()
 
     def test_release(self):
+        jobs = {name: self.clone() for name in ("linux", "darwin", "windows")}  # 同时开始，后推的要接在前面
+        for name, job in jobs.items():
+            self.run_step(job, "prebuild", TARGET_OS=name, TARGET_ARCH="x", LIB=name)
+        job, version = self.pin()
+        self.assertEqual(version, "v0.0.10")
+        self.run_step(self.clone(), "build", VERSION=version)
+        self.write(job / "dist/package.zip", "")
+        self.run_step(job, "publish", VERSION=version)
+        self.assertIn("dist/package.zip", (self.state / "log").read_text())
+        subjects = self.git(self.remote, "log", "--format=%s", "v0.0.9..main").splitlines()
+        self.assertRegex(subjects[0], r"^Release:--: v0\.0\.10_")
+        self.assertEqual(sorted(subjects[1:]), sorted(["feat: second"] + [f"build: 更新 {name}/x 前置产物" for name in jobs]))
+        self.assertEqual(len({self.git(self.remote, "rev-parse", ref) for ref in ("main", version, "latest")}), 1)
+        self.assertIn("feat: second", self.git(self.remote, "show", f"main:changelog/{version}.md"))
+        self.assertEqual((self.state / version).read_text().strip(), "false")
+        self.assertNotRegex(self.git(self.remote, "show", f"main:changelog/{version}.md"), r"(?m) first$")  # 只写上次发版之后的
+        self.assertEqual(self.git(self.remote, "diff", "--name-only", "main^", "main").splitlines(), [f"changelog/{version}.md", "config/config.go"])
+
+    def test_unchanged_prebuild_and_dry_run_commit_nothing(self):
+        self.run_step(self.clone(), "prebuild", TARGET_OS="linux", TARGET_ARCH="x", LIB="1")
         before = self.refs()
-        outputs = self.prepare()
-        self.assertEqual((outputs["version"], outputs["tested"]), ("v0.1.3", "true"))
-        self.assertEqual(self.load("asked"), [self.head()], "必须查这个提交自己的测试结果")
-        self.assertEqual((self.refs(), self.load("drafts")), (before, {}), "准备阶段不能改动远端")
-
-        # 相当于 Testing 任务：浅克隆里检出升版提交
-        tested = self.clone("tested", "--depth", "1")
-        shutil.copy(self.bundle, tested)
-        self.git(tested, "fetch", "--no-tags", "release.bundle", "refs/heads/release-candidate")
-        self.git(tested, "checkout", "-q", "--detach", outputs["sha"])
-        self.assertEqual((tested / "config/config.go").read_text(), self.config.replace("v0.1.2", "v0.1.3"))
-
-        self.publish()
-        self.assertEqual(self.load("drafts"), {})
-        refs = self.refs()
-        for name in ("refs/heads/main", "refs/tags/v0.1.3", "refs/tags/latest"):
-            self.assertEqual(refs[name], outputs["sha"], name)
-        notes = self.load("releases")["v0.1.3"]
-        self.assertEqual(notes.splitlines()[0], "## v0.1.3 ChangeLog")
-        self.assertIn("feat: second", notes)
-        self.assertNotIn("feat: first", notes)
-        self.assertEqual(self.git(self.remote, "show", "main:changelog/v0.1.3.md"), notes.strip())
-        self.assertEqual(self.git(self.remote, "log", "-1", "--format=%an %ae %cn"), "someone 7+someone@users.noreply.github.com someone")
-
-    def test_waits_for_running_tests(self):
-        self.save(tests=[["queued", None], ["in_progress", None], ["completed", "success"]])
-        self.assertEqual(self.prepare()["tested"], "true")
-        self.assertEqual(len(self.load("asked")), 3)
-
-    def test_waits_when_tests_did_not_get_a_runner(self):
-        self.save(tests=[["completed", "failure"], ["queued", None], ["completed", "success"]],
-                  jobs=[{"conclusion": "success", "steps": [{}]}, {"conclusion": "cancelled", "steps": []}])
-        self.assertEqual(self.prepare()["tested"], "true")
-
-    def test_commit_without_test_run_is_tested_now(self):
-        for tests in ([None], [["completed", "skipped"]]):
-            self.save(tests=tests)
-            self.assertEqual(self.prepare()["tested"], "false")
-
-    def test_gives_up_when_tests_never_finish(self):
-        self.save(tests=[["queued", None]])
-        self.assertIn("还没有结束", self.prepare(code=1))
-
-    def test_nothing_new_to_release(self):
-        self.git(self.dev, "push", "-q", "origin", "HEAD:refs/tags/v0.1.3")
-        self.save(releases={"v0.1.3": ""})
-        self.assertIn("不需要发版", self.prepare(code=1))
-
-    def test_failed_tests_leave_nothing_and_version_is_reused(self):
-        before = self.refs()
-        self.save(tests=[["completed", "failure"]], jobs=[{"conclusion": "success", "steps": [{}]}, {"conclusion": "failure", "steps": [{}]}])
-        self.assertIn("没有通过", self.prepare(code=1))
-        self.assertEqual((self.refs(), list(self.load("releases")), self.load("drafts")), (before, ["v0.1.2"], {}))
-        self.save(tests=[["completed", "success"]])
-        self.commit("fix: third")
-        self.assertEqual(self.prepare()["version"], "v0.1.3")
-        self.publish()
-        notes = self.load("releases")["v0.1.3"]
-        self.assertIn("feat: second", notes)
-        self.assertIn("fix: third", notes)
-
-    def test_main_moved(self):
-        self.prepare()
-        self.commit("feat: late")
-        before = self.refs()
-        self.assertIn("没有写入任何内容", self.publish(code=1))
-        self.assertEqual((self.refs(), list(self.load("releases")), self.load("drafts")), (before, ["v0.1.2"], {}))
-
-    def test_main_moved_between_check_and_push(self):
-        self.prepare()
-        hook = self.remote / "hooks/pre-receive"
-        self.commit("feat: late")
-        late = self.head()
-        self.git(self.remote, "update-ref", "refs/heads/main", self.base)
-        # 推送到达的瞬间 main 变成别的提交
-        hook.write_text(f"#!/bin/sh\nunset GIT_QUARANTINE_PATH\ngit update-ref refs/heads/main {late}\n")
-        hook.chmod(0o755)
-        self.publish(code=1)
-        refs = self.refs()
-        self.assertEqual(refs["refs/heads/main"], late)
-        self.assertNotIn("refs/tags/v0.1.3", refs)
-        self.assertEqual(self.load("drafts"), {})
-
-    def test_interrupted_after_push_continues_without_new_version(self):
-        outputs = self.prepare()
-        self.save(publish_failures=4)
-        self.publish(code=1)
-        self.assertEqual(self.refs()["refs/heads/main"], outputs["sha"])
-        self.assertEqual(self.refs()["refs/tags/latest"], self.published, "没有 Release 时 latest 不能移动")
-        self.git(self.dev, "pull", "-q")
-        self.commit("feat: after")
-        self.publish()
-        self.assertEqual(self.refs()["refs/tags/latest"], outputs["sha"])
-        self.assertIn("v0.1.3", self.load("releases"))
-        self.publish()
-        self.assertEqual(self.load("log").count("release create"), 1, "重跑不能重复创建")
-        self.assertIn("feat: second", self.load("releases")["v0.1.3"])
-
-    def test_tag_without_release_is_not_lost_from_changelog(self):
-        self.git(self.dev, "push", "-q", "origin", "HEAD:refs/tags/v0.1.3", "+HEAD:refs/tags/latest")
-        self.commit("fix: third")
-        self.assertEqual(self.prepare()["version"], "v0.1.4")
-        self.publish()
-        self.assertIn("feat: second", self.load("releases")["v0.1.4"])
-
-    def test_candidate_with_other_changes_is_rejected(self):
-        self.prepare()
-        job = self.clone("tamper")
-        self.git(job, "fetch", "-q", str(self.bundle), "refs/heads/release-candidate")
-        self.git(job, "checkout", "-q", "FETCH_HEAD")
-        (job / "code.txt").write_text("changed")
-        self.git(job, "-c", "user.name=x", "-c", "user.email=x@example.com", "commit", "-q", "--amend", "-a", "--no-edit")
-        self.git(job, "update-ref", "refs/heads/release-candidate", "HEAD")
-        self.git(job, "bundle", "create", "changed.bundle", f"{self.base}..refs/heads/release-candidate")
-        shutil.copy(job / "changed.bundle", self.bundle)
-        before = self.refs()
-        self.assertIn("不一致", self.publish(code=1))
-        self.outputs["sha"] = self.git(job, "rev-parse", "HEAD")
-        self.assertIn("不是 v0.1.3 的升版提交", self.publish(code=1))
+        self.run_step(self.clone(), "prebuild", TARGET_OS="linux", TARGET_ARCH="x", LIB="1")
+        self.run_step(self.clone(), "prebuild", TARGET_OS="linux", TARGET_ARCH="x", LIB="2", DRY_RUN="true")
         self.assertEqual(self.refs(), before)
 
-    def test_requested_version_and_commit(self):
-        self.assertIn("版本必须高于", self.prepare(code=1, VERSION="v0.1.2"))
-        self.assertIn("有新提交", self.prepare(code=1, EXPECT_SHA="0" * 40))
-        self.assertEqual(self.prepare(VERSION="v0.2.0", EXPECT_SHA=self.head())["version"], "v0.2.0")
+    def test_prebuild_touching_other_files_stops_even_in_dry_run(self):
+        output = self.run_step(self.clone(), "prebuild", ok=False, TARGET_OS="linux", TARGET_ARCH="x", LIB="1", STRAY="1", DRY_RUN="true")
+        self.assertIn("以外的文件", output)
 
-    def test_cleanup_keeps_two(self):
-        self.git(self.dev, "push", "-q", "origin", f"{self.published}:refs/tags/v0.1.1")
-        self.save(releases={"v0.1.1": "", "v0.1.2": ""})
-        self.prepare()
-        self.publish()
-        self.publish(step="cleanup")
-        self.assertEqual(sorted(self.load("releases")), ["v0.1.2", "v0.1.3"])
+    def test_conflicting_prebuild_stops(self):
+        first, second = self.clone(), self.clone()
+        self.run_step(first, "prebuild", TARGET_OS="linux", TARGET_ARCH="x", LIB="1", HEADER="a")
+        before = self.refs()
+        self.assertIn("冲突", self.run_step(second, "prebuild", ok=False, TARGET_OS="darwin", TARGET_ARCH="x", LIB="1", HEADER="b"))
+        self.assertEqual(self.refs(), before)
 
-    def test_git_tag_only_triggers(self):
-        before, head = self.refs(), self.head()
-        self.run_script(self.dev, "git_tag.sh")
-        self.assertEqual(self.load("dispatch"), ["release.yml", "--repo", "o/r", "--ref", "main", "-f", "version=v0.1.3", "-f", f"sha={head}"])
-        self.run_script(self.dev, "git_tag.sh", "custom", "0.2.0")
-        self.assertIn("version=v0.2.0", self.load("dispatch"))
-        self.assertEqual((self.refs(), self.head(), self.git(self.dev, "status", "--porcelain")), (before, head, ""))
+    def test_failed_build_keeps_version(self):
+        before = self.refs()
+        job, version = self.pin()
+        self.run_step(job, "build", ok=False, VERSION=version, FAIL_BUILD="1")
+        self.assertEqual((self.refs(), self.pin()[1]), (before, version))
 
-    def test_git_tag_refuses(self):
-        self.run_script(self.dev, "git_tag.sh", "custom", "abc", code=2)
-        for access in ("true true", "false false"):
-            self.save(access=access)
-            self.assertIn("不能发版", self.run_script(self.dev, "git_tag.sh", code=1))
-        self.save(access="false true")
-        self.git(self.dev, "reset", "-q", "--hard", "HEAD^")
-        self.assertIn("请先同步", self.run_script(self.dev, "git_tag.sh", code=1))
-        (self.dev / "code.txt").write_text("dirty")
-        self.assertIn("请在干净的", self.run_script(self.dev, "git_tag.sh", code=1))
-        self.assertNotIn("workflow run", self.load("log"))
+    def test_release_waits_for_every_platform(self):
+        """任一平台失败时 GitHub 会跳过 Release 任务，收尾也只在这个任务里"""
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        before, release = workflow.split("\n  Release:\n")
+        self.assertRegex(release, r"^    needs: \[Pin, Build\]\n    if: \$\{\{ !inputs\.dry_run && !github\.event\.repository\.fork \}\}\n")
+        self.assertNotIn("release.sh publish", before)
+        self.assertNotIn("git_tag.sh", workflow)
+        self.assertNotIn("continue-on-error", before)
+
+    def test_new_commit_on_main_is_rejected(self):
+        job, version = self.pin()
+        self.push("feat: third")
+        before = self.refs()
+        self.assertIn("重新发版", self.run_step(job, "publish", ok=False, VERSION=version))
+        self.assertEqual((self.refs(), (self.state / version).read_text().strip()), (before, "true"))
+
+    def test_interrupted_release_can_be_rerun(self):
+        before = self.refs()
+        job, version = self.pin()
+        self.run_step(job, "publish", ok=False, VERSION=version, FAIL_UPLOAD="1")
+        self.assertEqual(self.refs(), before)  # 包没传完，什么都不写入
+        self.run_step(job, "publish", ok=False, VERSION=version, FAIL_PUBLISH="1")
+        before = self.refs()
+        self.assertIn(f"refs/tags/{version}", before)
+        self.run_step(self.clone(), "publish", VERSION=version)
+        self.assertEqual((self.refs(), (self.state / version).read_text().strip()), (before, "false"))
+
+    def test_first_release_lists_all_commits(self):
+        self.git(self.dev, "push", "-q", "origin", ":refs/tags/latest", ":refs/tags/v0.0.9")
+        job, version = self.pin()
+        self.run_step(job, "publish", VERSION=version)
+        self.assertRegex(self.git(self.remote, "show", f"main:changelog/{version}.md"), r"first\n.* feat: second")
+
+    def test_old_version_is_rejected(self):
+        for version in ("v0.0.9", "v0.0.8", "0.1"):
+            self.run_step(self.clone(), "pin", ok=False, VERSION=version)
+
+    def test_existing_tag_is_rejected_before_build(self):
+        self.git(self.dev, "push", "-q", "origin", "HEAD:refs/tags/v0.0.10")
+        self.assertIn("已有标签", self.run_step(self.clone(), "pin", ok=False))
+
+    def test_cleanup_keeps_recent_or_all(self):
+        script = (self.dev / "release.sh").read_text()
+        versions = ["v0.0.10", "v0.0.8", "v0.0.9"]
+        for keep, left in (("", versions), ("0", versions), ("2", ["v0.0.10", "v0.0.9"])):
+            for version in versions:
+                self.write(self.state / version, "false")
+            self.write(self.dev / "release.sh", configure(script, {"keep": keep}))
+            self.run_step(self.dev, "cleanup")
+            self.assertEqual(sorted(path.name for path in self.state.glob("v*")), left)
+
+    def test_empty_steps_are_skipped(self):
+        script = (self.dev / "release.sh").read_text()
+        self.write(self.dev / "release.sh", configure(script, dict.fromkeys(("prebuild", "prebuild_files", "check", "build"), "")))
+        self.push("build: no steps")
+        before = self.refs()
+        self.run_step(self.clone(), "prebuild", stdin="exit 9")
+        self.assertEqual(self.refs(), before)
+        job, version = self.pin()
+        self.run_step(self.clone(), "build", VERSION=version, stdin="exit 9")
+        self.run_step(job, "publish", VERSION=version)  # 没有 dist 目录
+        self.assertEqual((self.state / version).read_text().strip(), "false")
+
+    def test_own_config(self):
+        script = (ROOT / "release.sh").read_text()
+        for key in ("prebuild", "check", "build"):
+            command = re.search(rf"(?m)^{key}='([^']*)'", script)[1]
+            self.assertTrue(not command or (ROOT / command.split()[0]).is_file(), command)
+        self.assertRegex(self.run_step(ROOT, "next", script="./git_tag.sh"), r"^v\d+\.\d+\.\d+\n$")
+
+    def test_local_command_only_triggers(self):
+        for args, version in (([], ""), (["auto"], ""), (["v1.0.0"], "v1.0.0")):
+            self.run_step(self.dev, *args, script="./git_tag.sh", GITHUB_ACTIONS="")
+            self.assertEqual((self.state / "log").read_text().splitlines()[-1],
+                             f"workflow run release.yml -R o/r --ref main -f version={version}")
+        self.assertEqual(self.git(self.dev, "status", "--porcelain"), "")
 
 
 if __name__ == "__main__":
