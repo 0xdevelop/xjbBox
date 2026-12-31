@@ -30,7 +30,7 @@ const testPassword = "correct-horse-battery-staple"
 
 func openAuthTestDB(t *testing.T, fileName string) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), fileName)), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), fileName)+"?_journal_mode=WAL"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}

@@ -23,7 +23,7 @@ type row struct {
 func openQueued(t *testing.T, wait time.Duration) *gorm.DB {
 	t.Helper()
 	config := &gorm.Config{Logger: logger.Discard}
-	base, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "queue.db")+"?_busy_timeout=1"), config)
+	base, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "queue.db")+"?_journal_mode=WAL&_busy_timeout=1"), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,8 +47,10 @@ func openQueued(t *testing.T, wait time.Duration) *gorm.DB {
 
 // 写盘很慢时也要一个不丢：每个事务占用 5 毫秒，总排队时间远超单次等待时限。
 func TestSlowWritersWaitTheirTurn(t *testing.T) {
-	db := openQueued(t, 50*time.Millisecond)
-	const workers, rounds = 40, 4
+	const wait = time.Second
+	db := openQueued(t, wait)
+	const workers, rounds = 40, 8
+	started := time.Now()
 	var group sync.WaitGroup
 	for worker := range workers {
 		group.Go(func() {
@@ -74,6 +76,9 @@ func TestSlowWritersWaitTheirTurn(t *testing.T) {
 		})
 	}
 	group.Wait()
+	if spent := time.Since(started); spent < wait {
+		t.Fatalf("writers only needed %s, the test must outlast one wait", spent)
+	}
 	var final row
 	if err := db.First(&final, 1).Error; err != nil || final.Value != workers*rounds {
 		t.Fatalf("value = %d %v, want %d", final.Value, err, workers*rounds)

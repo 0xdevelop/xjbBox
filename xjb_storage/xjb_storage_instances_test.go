@@ -413,3 +413,51 @@ func TestMysqlConnectionLimitCoversAllInstances(t *testing.T) {
 		t.Fatalf("server saw %d connections, limit is %d", highest, cfg.ConnMaxOpen)
 	}
 }
+
+func TestSqliteDefaultsKeepExplicitChoices(t *testing.T) {
+	for dsn, want := range map[string]string{
+		"app.db":                 "app.db?_journal_mode=WAL&_synchronous=FULL&_txlock=immediate",
+		"app.db?_busy_timeout=9": "app.db?_busy_timeout=9&_journal_mode=WAL&_synchronous=FULL&_txlock=immediate",
+		"app.db?_journal=DELETE&_sync=OFF&_txlock=deferred": "app.db?_journal=DELETE&_sync=OFF&_txlock=deferred",
+		"file:app.db?mode=ro":                               "file:app.db?mode=ro",
+	} {
+		if got := sqliteDSN(dsn); got != want {
+			t.Errorf("%s = %s, want %s", dsn, got, want)
+		}
+	}
+	storage := openSame(t, XJBStorageDBTypeSqlite, XJBStorageConfig{Sqlite: sqliteConfig(filepath.Join(t.TempDir(), "mode.db"))}, 1)[0]
+	db, _ := storage.DB(context.Background())
+	var journal string
+	var synchronous int
+	db.Raw("PRAGMA journal_mode").Scan(&journal)
+	db.Raw("PRAGMA synchronous").Scan(&synchronous)
+	if journal != "wal" || synchronous != 2 {
+		t.Fatalf("journal=%s synchronous=%d", journal, synchronous)
+	}
+}
+
+// 已有的库文件直接改用新的日志模式，数据还在；关闭后只剩一个库文件，可以照旧整份拷走。
+func TestExistingSqliteFileIsUpgradedInPlace(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	old, err := xjb_orm_sqlite.New(xjb_orm_sqlite.XJBORMSqliteConfig{DBFilePath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = errors.Join(old.SqliteDB.AutoMigrate(&note{}), old.SqliteDB.Create(&note{Text: "old"}).Error, old.Close()); err != nil {
+		t.Fatal(err)
+	}
+	storage, err := New(XJBStorageDBTypeSqlite, XJBStorageConfig{Sqlite: sqliteConfig(path)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeNote(t, storage, "new")
+	if got := readNotes(t, storage); got != "old,new" {
+		t.Fatalf("notes = %s", got)
+	}
+	if err = storage.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ := filepath.Glob(path + "*"); len(files) != 1 {
+		t.Fatalf("files after close = %v", files)
+	}
+}

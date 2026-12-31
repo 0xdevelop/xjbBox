@@ -3,6 +3,7 @@ package xjb_storage
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -103,14 +104,30 @@ func sqliteInMemory(dsn string) bool {
 	return path == "" || path == ":memory:" || strings.Contains(query, "mode=memory")
 }
 
-// sqliteWaitForLock 让事务一开始就排队拿写锁。
-// 缺省的事务先读后写时，遇到其他写入会立刻报 database is locked，不会等待。DSN 里已指定 _txlock 的保持原样。
-func sqliteWaitForLock(dsn string) string {
-	if strings.Contains(dsn, "_txlock=") {
-		return dsn
+// sqliteDSN 补上适合并发读写的缺省参数，DSN 里已经写了的保持原样：
+//   - WAL：读写互不阻塞，提交也快得多（Windows 上实测约 5 倍）。运行时库文件旁会有 -wal 和 -shm 文件
+//   - synchronous=FULL：每次提交都落盘，断电不丢已提交的数据
+//   - txlock=immediate：事务一开始就拿写锁。进程内的先后由写队列决定，这里防的是其他进程同时写；
+//     缺省的事务先读后写时，遇到其他写入会立刻报 database is locked，不会等待
+func sqliteDSN(dsn string) string {
+	_, query, hasQuery := strings.Cut(dsn, "?")
+	params, err := url.ParseQuery(query)
+	if err != nil || params.Get("mode") == "ro" || params.Has("immutable") {
+		return dsn // 写错的参数由 driver 报错；只读库不能改日志模式
 	}
-	if strings.Contains(dsn, "?") {
-		return dsn + "&_txlock=immediate"
+	separator := "?"
+	if hasQuery {
+		separator = "&"
 	}
-	return dsn + "?_txlock=immediate"
+	for _, option := range []struct{ name, alias, value string }{
+		{"_journal_mode", "_journal", "WAL"},
+		{"_synchronous", "_sync", "FULL"},
+		{"_txlock", "_txlock", "immediate"},
+	} {
+		if !params.Has(option.name) && !params.Has(option.alias) {
+			dsn += separator + option.name + "=" + option.value
+			separator = "&"
+		}
+	}
+	return dsn
 }
