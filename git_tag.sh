@@ -1,232 +1,109 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# 升版：更新版本号和 changelog，推送升版提交。正式标签和 Release 由 Actions 在全部平台测试通过后发布。
+# 用法：./git_tag.sh 或 ./git_tag.sh custom vX.Y.Z。被 source 时只提供函数。
+set -euo pipefail
+branch='main'
+config='config/config.go'
+key='ProjectVersion'
+remote='origin'
 
-set -e
-
-ProductName=$(grep ProjectName ./config/config.go | awk -F '"' '{print $2}' | sed 's/\"//g')
-Product_version_key="ProjectVersion"
-VersionFile=./config/config.go
-
-CURRENT_VERSION=$(grep ${Product_version_key} $VersionFile | awk -F '"' '{print $2}' | sed 's/\"//g')
-
-NEXT_VERSION=""
-
-OS_TYPE="Unknown"
-GetOSType() {
-    uNames=`uname -s`
-    osName=${uNames: 0: 4}
-    if [ "$osName" == "Darw" ] # Darwin
-    then
-        OS_TYPE="Darwin"
-    elif [ "$osName" == "Linu" ] # Linux
-    then
-        OS_TYPE="Linux"
-    elif [ "$osName" == "MING" ] # MINGW, windows, git-bash
-    then
-        OS_TYPE="Windows"
-    else
-        OS_TYPE="Unknown"
-    fi
-}
-GetOSType
-
-function to_run() {
-    if [ -z "$1" ]; then
-        baseStr=$(echo ${CURRENT_VERSION} | cut -d'.' -f1)     # Get the base version (v0)
-        base=${baseStr//v/}                                       # Get the base version (0)
-        major=$(echo ${CURRENT_VERSION} | cut -d'.' -f2)       # Get the major version (0)
-        minor=$(echo ${CURRENT_VERSION}| cut -d'.' -f3)       # Get the minor version (1)
-
-        minor=$((minor+1))                          # Increment the minor version
-        if ((minor==1000)); then                     # Check if minor version is 100
-            minor=0                                 # Reset minor version to 0
-            major=$((major+1))                      # Increment major version
-        fi
-
-        if ((major==1000)); then                     # Check if major version is 100
-            major=0                                 # Reset major version to 0
-            base=$((base+1))                        # Increment base version
-        fi
-
-        NEXT_VERSION="v${base}.${major}.${minor}"
-        return 0
-    elif [ "$1" == "custom" ]; then
-        echo "============================ ${ProductName} ============================"
-        echo "  1、release [-${ProductName}-]"
-        echo "  current version [-${CURRENT_VERSION}-]"
-        echo "======================================================================"
-        read -p "$(echo -e "please input version string [example；v0.0.1]")" inputString
-        if [[ "$inputString" =~ ^v.* ]]; then
-            NEXT_VERSION=${inputString}
-        else
-            NEXT_VERSION=v${inputString}
-        fi
-        return 0
-    else
-        return 1
-    fi
-}
-
-function get_pre_del_version_no {
-    local v_str=$1
-    baseStr=$(echo $v_str | cut -d'.' -f1)     # Get the base version (v0)
-    base=${baseStr//v/}                                       # Get the base version (0)
-    major=$(echo $v_str | cut -d'.' -f2)       # Get the major version (0)
-    minor=$(echo $v_str | cut -d'.' -f3)       # Get the minor version (1)
-
-    if ((minor>0)); then                      # Check if minor version is more than 0
-        minor=$((minor-1))                     # Decrement the minor version
-    else
-        minor=999                              # Reset minor version to 99
-        if ((major>0)); then                   # Check if major version is more than 0
-            major=$((major-1))                 # Decrement major version
-        else
-            major=999                           # Reset major version to 99
-            if ((base>0)); then                # Check if base version is more than 0
-                base=$((base-1))               # Decrement base version
-            else
-                echo "Error: Version cannot be decremented."
-                exit 1
-            fi
-        fi
-    fi
-
-    pre_v_no="${base}.${major}.${minor}"
-    echo $pre_v_no
-}
-
-function git_handle_ready() {
-    echo "Current Version With "${CURRENT_VERSION}
-    echo "Next Version With "${NEXT_VERSION}
-
-    sed -i -e "s/\(${Product_version_key}[[:space:]]*=[[:space:]]*\"\)${CURRENT_VERSION}\"/\1${NEXT_VERSION}\"/" $VersionFile
-
-    if [[ $OS_TYPE == "Darwin" ]]; then
-        echo "rm darwin cache"
-        rm -rf $VersionFile"-e"
-    fi
-}
-
-function find_prev_release_commit() {
-    git log --fixed-strings --grep='Release:--:' --format='%H' -n 1 HEAD || true
-}
-
-function gen_changelog_if_possible() {
-    local out_dir out_file prev_release_sha range_end range
-    out_dir="changelog"
-    mkdir -p "${out_dir}"
-
-    out_file="${out_dir}/${NEXT_VERSION}.md"
-
-    prev_release_sha="$(find_prev_release_commit)"
-    range_end="HEAD"
-
-    if [ -z "${prev_release_sha}" ]; then
-        prev_release_sha="$(git rev-list --max-parents=0 HEAD | tail -n 1)"
-        range="${prev_release_sha}..${range_end}"
-        echo "[changelog] no previous Release marker found, use range ${range}"
-        local prev_label="root(${prev_release_sha:0:7})"
-    else
-        range="${prev_release_sha}..${range_end}"
-        echo "[changelog] previous Release marker: ${prev_release_sha}"
-        local prev_label="${prev_release_sha:0:7}"
-    fi
-
-    local commit_count
-    commit_count="$(git rev-list --count "${range}" 2>/dev/null || echo 0)"
-
-    {
-        echo "## ${NEXT_VERSION} ChangeLog"
-        echo
-        echo "- Release:--: ${NEXT_VERSION}_$(date -u +"%Y-%m-%d_%H:%M:%S")_UTC"
-        echo "- Range: ${range}"
-        echo "- Commits: ${commit_count}"
-        echo
-
-        echo "###  commit infos"
-        echo
-        if [[ "${commit_count}" == "0" ]]; then
-            echo "- (no commits between releases)"
-            echo "- (no file changes)"
-        else
-            local shortstat
-            shortstat="$(git diff --shortstat "${range}" 2>/dev/null || true)"
-            if [ -n "${shortstat}" ]; then
-                echo "- ${shortstat}"
-            else
-                echo "- (no file changes)"
-            fi
-            echo
-            echo '```'
-            git diff --stat "${range}" 2>/dev/null || true
-            echo '```'
-        fi
-        echo
-
-        echo "### commit messages"
-        echo
-        if [[ "${commit_count}" == "0" ]]; then
-            echo "- (no commits between releases)"
-        else
-            git log --reverse --date=short --pretty=format:"- %ad %h %s" "${range}" || true
-        fi
-        echo
-    } > "${out_file}"
-
-    echo "[changelog] wrote ${out_file}"
-}
-
-function git_handle_push() {
-    local current_version_no=${CURRENT_VERSION//v/}
-    local next_version_no=${NEXT_VERSION//v/}
-    local pre_del_version_no=$(get_pre_del_version_no "$current_version_no")
-    echo "Pre Del Version With v"${pre_del_version_no}
-
-    gen_changelog_if_possible \
-    && git add . \
-    && git commit -m "Release:--: v${next_version_no}_$(date -u +"%Y-%m-%d_%H:%M:%S")"_"UTC" \
-    && git tag v${next_version_no} \
-    && git tag -f latest v${next_version_no} \
-    || return
-
-    local branch_ref
-    branch_ref=$(git symbolic-ref --quiet HEAD) || { echo '[git_tag] 请在发布分支上运行。' >&2; return 1; }
-
-    # 一次原子推送分支、版本 tag 和 latest。远端没有 latest 时用强制更新引用，不先删除。
-    for remote in $(git remote)
-    do
-        echo "Pushing to ${remote}..."
-        git push --atomic ${remote} ${branch_ref} v${next_version_no} +refs/tags/latest:refs/tags/latest \
-        || return
+release_retry() {
+    local delay
+    for delay in 0 3 10 20; do
+        if (( delay )); then sleep "$delay"; fi
+        if "$@"; then return 0; fi
     done
-
-    # 删掉上一个版本的本地 tag。不存在就跳过，查询本身失败才返回错误。
-    if git show-ref --verify --quiet "refs/tags/v${pre_del_version_no}"; then
-        git tag -d "v${pre_del_version_no}"
-    else
-        local rc=$?
-        if [[ $rc != 1 ]]; then
-            return "$rc"
-        fi
-        echo "[git_tag] local v${pre_del_version_no} absent; no-op"
-    fi
+    return 1
 }
 
-handle_input(){
-    if [[ $1 == "-get_pre_del_tag_name" ]]; then
-        pre_tag=$(get_pre_del_version_no "${CURRENT_VERSION}")
-        echo "Pre Del Tag With " "$pre_tag"
-    elif [ -z "$1" ] || [ "$1" == "auto" ]; then
-
-        if to_run "$1"; then
-            git_handle_ready
-            git_handle_push
-            echo "Complated"
-        else
-            echo "Invalid argument normal"
-        fi
-    else
-        echo "Invalid argument"
-    fi
+release_read() {
+    local result
+    result=$("$@") || return 1
+    printf '%s\n' "$result"
 }
 
-handle_input "$@"
+release_version() {
+    awk -v key="$key" -v nextver="${1:-}" '
+        key == "" || $0 ~ ("^[[:space:]]*((const|var)[[:space:]]+)?\"?" key "\"?[[:space:]]*[:=][[:space:]]*\"") {
+            value = $0
+            if (key != "") sub(/^[^:=]*[:=][[:space:]]*"/, "", value)
+            sub(/".*$/, "", value)
+            if (++count != 1 || value !~ /^v?(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$/) exit 1
+            prefix = sub(/^v/, "", value) ? "v" : ""
+            if (!nextver) print "v" value
+            else sub(/v?[0-9]+[.][0-9]+[.][0-9]+/, prefix substr(nextver,2))
+        }
+        nextver { print }
+        END { if (count != 1) exit 1 }
+    '
+}
+
+release_newer() {
+    [[ $2 =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && $1 != "$2" &&
+       $(printf '%s\n' "$1" "$2" | sort -V | tail -1) == "$2" ]]
+}
+
+release_marker() {
+    [[ $1 =~ ^(Release:--:|Prepare\ release)\ (v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}:[0-9]{2}:[0-9]{2}_UTC$ ]] || return 1
+    [[ -z ${2:-} || ${BASH_REMATCH[2]} == "$2" ]] || return 1
+}
+
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+cd "$(dirname "$0")"
+[[ $(git branch --show-current) == "$branch" && -z $(git status --porcelain) ]] ||
+    { echo "请在干净的 $branch 上发版" >&2; exit 1; }
+release_retry git fetch --no-tags "$remote" "refs/heads/$branch"
+[[ $(git rev-parse HEAD) == "$(git rev-parse FETCH_HEAD)" ]] ||
+    { echo "请先同步 $remote/${branch}，再单独推送升版提交" >&2; exit 1; }
+
+current=$(release_version < "$config")
+IFS=. read -r major minor patch <<< "${current#v}"
+case "${1:-auto}:$#" in
+    auto:0|auto:1)
+        patch=$((patch + 1))
+        if (( patch == 1000 )); then patch=0; minor=$((minor + 1)); fi
+        if (( minor == 1000 )); then minor=0; major=$((major + 1)); fi
+        next="v$major.$minor.$patch" ;;
+    custom:1|custom:2)
+        next=${2:-}
+        [[ -n $next ]] || read -r -p "当前 ${current}，新版本号 " next
+        next="v${next#v}" ;;
+    *) echo 'Usage: ./git_tag.sh [auto|custom [vX.Y.Z]]' >&2; exit 2 ;;
+esac
+release_newer "$current" "$next" || { echo "版本必须高于 $current" >&2; exit 1; }
+refs=$(release_retry release_read git ls-remote --refs "$remote" refs/tags/latest 'refs/tags/v*')
+previous=$(awk '$2=="refs/tags/latest" {print $1}' <<< "$refs")
+highest=$(awk '$2~/^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/ {print substr($2,11)}' <<< "$refs" | sort -V | tail -1)
+if [[ -n $highest ]]; then
+    release_newer "$highest" "$next"
+    [[ -n $previous && $(awk -v tag="refs/tags/$highest" '$2==tag {print $1}' <<< "$refs") == "$previous" ]] ||
+        { echo "请先核对 $highest 与 latest" >&2; exit 1; }
+    git merge-base --is-ancestor "$previous" HEAD
+else
+    [[ -z $previous ]] || exit 1
+fi
+log="changelog/$next.md"
+[[ ! -e $log ]] && ! git show-ref --verify --quiet "refs/tags/$next" || exit 1
+updated=$(release_version "$next" < "$config")
+printf '%s\n' "$updated" > "$config"
+[[ $(release_version < "$config") == "$next" ]] || exit 1
+message="Prepare release ${next}_$(date -u +%Y-%m-%d_%H:%M:%S)_UTC"
+release_marker "$message" "$next" || { echo "升版标题不合格 $message" >&2; exit 1; }
+mkdir -p changelog
+{
+    printf '## %s ChangeLog\n\n' "$next"
+    git log --reverse --format='- %as %h %s' "${previous:+$previous..}HEAD" |
+        while IFS= read -r entry; do
+            release_marker "${entry#- * * }" || printf '%s\n' "$entry"
+        done
+} > "$log"
+go vet ./...
+go test ./...
+git diff --cached --quiet
+git add -- "$config" "$log"
+git diff --exit-code --stat
+git commit -m "$message" -- "$config" "$log"
+sha=$(git rev-parse HEAD)
+release_retry git push --no-follow-tags "$remote" "$sha:refs/heads/$branch" ||
+    { echo "核对远端后重推同一提交 ${sha}，勿重复升版" >&2; exit 1; }
+echo "$next 已提交到 ${branch}，请在 Actions 查看 Release"

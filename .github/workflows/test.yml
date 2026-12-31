@@ -14,12 +14,17 @@ permissions:
 
 jobs:
   test:
+    # 升版提交由发布流程测试，这里不重复跑
+    if: github.workflow != 'Test' || !startsWith(github.event.head_commit.message, 'Prepare release v')
     name: ${{ matrix.os }}
     strategy:
       fail-fast: false # 一个平台失败不取消其他平台，一次看全
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025, macos-15]
-    runs-on: ${{ matrix.os }}
+    # 仓库变量 USE_SELF_HOSTED_MAC=true 时 Mac 用自建机器。仓库是公开的，PR 里的代码不可信，始终用托管机
+    runs-on: >-
+      ${{ matrix.os == 'macos-15' && vars.USE_SELF_HOSTED_MAC == 'true' && github.event_name != 'pull_request' &&
+      fromJSON('["self-hosted","macOS","ARM64"]') || matrix.os }}
     timeout-minutes: 30
     defaults:
       run:
