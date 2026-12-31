@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 升版：更新版本号和 changelog，推送升版提交。正式标签和 Release 由 Actions 在全部平台测试通过后发布。
+# 发版：检查本地代码后触发 Actions 的 Release，不改文件也不提交。流程说明见 docs/runner.md。
 # 用法：./git_tag.sh 或 ./git_tag.sh custom vX.Y.Z。被 source 时只提供函数。
 set -euo pipefail
 branch='main'
@@ -50,60 +50,25 @@ release_marker() {
 
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 cd "$(dirname "$0")"
+case "${1:-auto}:$#" in
+    auto:0|auto:1) next='' ;;
+    custom:1|custom:2)
+        next=${2:-}
+        [[ -n $next ]] || read -r -p "当前 $(release_version < "$config")，新版本号 " next
+        next="v${next#v}"
+        release_newer v0.0.0 "$next" || { echo "版本号格式应为 vX.Y.Z" >&2; exit 2; } ;;
+    *) echo 'Usage: ./git_tag.sh [auto|custom [vX.Y.Z]]' >&2; exit 2 ;;
+esac
 [[ $(git branch --show-current) == "$branch" && -z $(git status --porcelain) ]] ||
     { echo "请在干净的 $branch 上发版" >&2; exit 1; }
 release_retry git fetch --no-tags "$remote" "refs/heads/$branch"
-[[ $(git rev-parse HEAD) == "$(git rev-parse FETCH_HEAD)" ]] ||
-    { echo "请先同步 $remote/${branch}，再单独推送升版提交" >&2; exit 1; }
-
-current=$(release_version < "$config")
-IFS=. read -r major minor patch <<< "${current#v}"
-case "${1:-auto}:$#" in
-    auto:0|auto:1)
-        patch=$((patch + 1))
-        if (( patch == 1000 )); then patch=0; minor=$((minor + 1)); fi
-        if (( minor == 1000 )); then minor=0; major=$((major + 1)); fi
-        next="v$major.$minor.$patch" ;;
-    custom:1|custom:2)
-        next=${2:-}
-        [[ -n $next ]] || read -r -p "当前 ${current}，新版本号 " next
-        next="v${next#v}" ;;
-    *) echo 'Usage: ./git_tag.sh [auto|custom [vX.Y.Z]]' >&2; exit 2 ;;
-esac
-release_newer "$current" "$next" || { echo "版本必须高于 $current" >&2; exit 1; }
-refs=$(release_retry release_read git ls-remote --refs "$remote" refs/tags/latest 'refs/tags/v*')
-previous=$(awk '$2=="refs/tags/latest" {print $1}' <<< "$refs")
-highest=$(awk '$2~/^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/ {print substr($2,11)}' <<< "$refs" | sort -V | tail -1)
-if [[ -n $highest ]]; then
-    release_newer "$highest" "$next"
-    [[ -n $previous && $(awk -v tag="refs/tags/$highest" '$2==tag {print $1}' <<< "$refs") == "$previous" ]] ||
-        { echo "请先核对 $highest 与 latest" >&2; exit 1; }
-    git merge-base --is-ancestor "$previous" HEAD
-else
-    [[ -z $previous ]] || exit 1
-fi
-log="changelog/$next.md"
-[[ ! -e $log ]] && ! git show-ref --verify --quiet "refs/tags/$next" || exit 1
-updated=$(release_version "$next" < "$config")
-printf '%s\n' "$updated" > "$config"
-[[ $(release_version < "$config") == "$next" ]] || exit 1
-message="Prepare release ${next}_$(date -u +%Y-%m-%d_%H:%M:%S)_UTC"
-release_marker "$message" "$next" || { echo "升版标题不合格 $message" >&2; exit 1; }
-mkdir -p changelog
-{
-    printf '## %s ChangeLog\n\n' "$next"
-    git log --reverse --format='- %as %h %s' "${previous:+$previous..}HEAD" |
-        while IFS= read -r entry; do
-            release_marker "${entry#- * * }" || printf '%s\n' "$entry"
-        done
-} > "$log"
+sha=$(git rev-parse HEAD)
+[[ $sha == "$(git rev-parse FETCH_HEAD)" ]] || { echo "请先同步 $remote/$branch" >&2; exit 1; }
+repo=$(git remote get-url "$remote" | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##')
+access=$(release_retry release_read gh api "repos/$repo" --jq '"\(.fork) \(.permissions.push)"') ||
+    { echo "读不到 $repo，请先执行 gh auth login" >&2; exit 1; }
+[[ $access == 'false true' ]] || { echo "$repo 是 fork，或当前账号没有写权限，不能发版" >&2; exit 1; }
 go vet ./...
 go test ./...
-git diff --cached --quiet
-git add -- "$config" "$log"
-git diff --exit-code --stat
-git commit -m "$message" -- "$config" "$log"
-sha=$(git rev-parse HEAD)
-release_retry git push --no-follow-tags "$remote" "$sha:refs/heads/$branch" ||
-    { echo "核对远端后重推同一提交 ${sha}，勿重复升版" >&2; exit 1; }
-echo "$next 已提交到 ${branch}，请在 Actions 查看 Release"
+gh workflow run release.yml --repo "$repo" --ref "$branch" -f "version=$next" -f "sha=$sha"
+echo "已触发发版，进度见 https://github.com/$repo/actions/workflows/release.yml"
