@@ -25,6 +25,8 @@
 go test ./...
 ```
 
+测试平台、发版步骤和 runner 的选择见[测试与发版流水线](docs/runner.md)。
+
 # 2. 使用 (静态库版本)
 
 ## 2.1. 引入 `go mod`
@@ -48,8 +50,6 @@ export PATH=$MUSL_CROSS_ROOT/bin:$PATH
 ```
 
 ## 2.3. 数据库
-
-<!-- 驱动归属：2026-11-03 用户原话“gtbox里面要有统一支持的驱动的这个是要定死的”。 -->
 
 MySQL、PostgreSQL、SQLite 使用 GORM：`New(cfg)` 创建独立实例，`Instance().OpenWithConfig(cfg)` 打开默认单例，`Close()` 关闭连接池。
 

@@ -1,5 +1,4 @@
-# git_tag.sh 只推送升版提交。全部平台测试通过后，这里才打正式标签、发布 Release 并移动 latest。
-# 测试失败时没有任何标签留在外面，修好后重新升版即可。
+# 由 git_tag.sh 推送的升版提交触发，说明见 docs/runner.md
 name: Release
 
 on:
@@ -15,7 +14,7 @@ concurrency:
 
 jobs:
   Testing:
-    if: startsWith(github.event.head_commit.message, 'Prepare release v')
+    if: ${{ !github.event.repository.fork && startsWith(github.event.head_commit.message, 'Prepare release v') }}
     uses: ./.github/workflows/test.yml
 
   Release:
