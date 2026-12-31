@@ -73,10 +73,7 @@ func openDatabase(key interface{}, open func() (*gorm.DB, func() error, error)) 
 }
 
 func newHandle(base *gorm.DB) (*gorm.DB, error) {
-	connPool, err := base.DB()
-	if err != nil {
-		return nil, err
-	}
+	connPool := base.ConnPool // SQLite 的写队列也在里面，各实例因此排在同一条队里
 	var dialector gorm.Dialector
 	switch opened := base.Dialector.(type) {
 	case *mysql.Dialector:

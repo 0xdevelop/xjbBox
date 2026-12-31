@@ -5,13 +5,18 @@ Package xjb_orm_sqlite en: sqlite handle, zh-cn: sqlite 封装处理
   - 单例:Instance() 取默认句柄,OpenSqlite / OpenWithConfig 打开连接
   - 多实例:New 创建独立句柄(独立 gorm.DB / 独立连接池),方法集与单例完全一致,
     用于一个进程同时接多个 sqlite 库文件
+
+写入在进程内先来先得地排队，见 xjb_orm_write_queue。
 */
 package xjb_orm_sqlite
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"sync"
 
+	"github.com/0xdevelop/xjbBox/xjb_orm/xjb_orm_write_queue"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -51,16 +56,18 @@ func New(cfg XJBORMSqliteConfig) (*XJBORMSqlite, error) {
 
 // openSqliteDB 打开库文件 + 连接池配置,New 与 OpenSqlite / OpenWithConfig 共用这一条路径
 func openSqliteDB(cfg *XJBORMSqliteConfig) (*gorm.DB, error) {
-	db, err := gorm.Open(sqlite.Open(cfg.DBFilePath), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Silent),
-	})
+	sqlDB, err := sql.Open(sqlite.DriverName, cfg.DBFilePath)
 	if err != nil {
 		return nil, err
 	}
-
-	sqlDB, err := db.DB()
+	db, err := gorm.Open(sqlite.New(sqlite.Config{
+		DSN:  cfg.DBFilePath,
+		Conn: xjb_orm_write_queue.New(sqlDB, cfg.busyTimeout()),
+	}), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, sqlDB.Close())
 	}
 	maxOpen, maxIdle, idleTime := cfg.poolParams()
 	sqlDB.SetMaxOpenConns(maxOpen)
