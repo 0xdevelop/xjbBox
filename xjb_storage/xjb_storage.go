@@ -3,7 +3,10 @@ Package xjb_storage 统一存储：初始化时传入数据库类型，业务代
 
 默认单例 + 多实例并存（对齐 xjb_orm_xxx）：
   - 单例：Instance() 取默认句柄，OpenWithConfig 打开
-  - 多实例：New 创建独立句柄，各自持有连接池，由创建方负责 Close
+  - 多实例：New 创建独立句柄，数量不限，各自持有连接池和主库类型，由创建方负责 Close
+
+一个程序有多个功能域时，每个功能域各建一个实例：同名表、同名键不会冲突，关闭或换库也只影响自己。
+同一种数据库可以开多个。共用一个 Redis 时用 Prefix 区分；同一个 SQLite 文件只开一个实例，避免互相等锁。
 
 MySQL、SQLite、PostgreSQL 和 Redis 可以同时打开，传入的类型决定 DB(ctx) 返回哪一个。
 */
