@@ -27,6 +27,8 @@ go test ./...
 
 测试平台、发版步骤和 runner 的选择见[测试与发版流水线](docs/runner.md)。
 
+修改 SDK 内部实现前先看[维护约束](docs/maintenance.md)。
+
 # 2. 使用 (静态库版本)
 
 ## 2.1. 引入 `go mod`

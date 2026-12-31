@@ -63,8 +63,6 @@ func TestMCPServesRegisteredMethodsThroughOfficialSDK(t *testing.T) {
 	}
 	defer session.Close()
 	initializeResult := session.InitializeResult()
-	// 协议版本由 SDK 双方协商得出，服务端不做写死版本号的请求头等值判断；
-	// 此处只断言当前 SDK 版本协商出的结果，SDK 升级时同步更新期望值。
 	if initializeResult.ProtocolVersion != expectedNegotiatedProtocolVersion {
 		t.Fatalf(
 			"protocol version = %q, want %q",
@@ -91,7 +89,6 @@ func TestMCPServesRegisteredMethodsThroughOfficialSDK(t *testing.T) {
 	}
 	for _, tool := range listResult.Tools {
 		delete(expectedTools, tool.Name)
-		// MCP 的门禁凭证走 HTTP Authorization 头，工具入参不暴露 jwt_token。
 		schema, _ := tool.InputSchema.(map[string]interface{})
 		if properties, ok := schema["properties"].(map[string]interface{}); ok {
 			if _, leaked := properties[xjb_api_method.GateTokenArgument]; leaked {
@@ -116,8 +113,6 @@ func TestMCPServesRegisteredMethodsThroughOfficialSDK(t *testing.T) {
 		t.Fatalf("unexpected result: %#v", result)
 	}
 
-	// MCP 由官方 SDK 原生管理 tools 目录：调用未注册 tool 属协议错误，
-	// 不进入统一执行链；业务错误码路径由其余三个协议 Adapter 的测试覆盖。
 	if _, err = session.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "no.such.method",
 		Arguments: map[string]interface{}{},
@@ -154,8 +149,6 @@ func TestMCPStatelessHTTPUsesProtocol20260728(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(body))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json, text/event-stream")
-	// 握手之后形态的 stateless 直调：SDK 要求 _meta 带 protocolVersion 的请求
-	// 必须同时带 Mcp-Protocol-Version 头（握手后的请求按规范携带该头）。
 	request.Header.Set("Mcp-Protocol-Version", expectedNegotiatedProtocolVersion)
 	request.Header.Set("Mcp-Method", "tools/call")
 	request.Header.Set("Mcp-Name", "test")

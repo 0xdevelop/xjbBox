@@ -101,7 +101,6 @@ func (hc *HttpClient) Post(url string, authName string, authPwd string, data []b
 		return nil, errors.New("http new request error: " + err.Error())
 	}
 
-	//	设置basicAuth
 	if len(authName) > 1 && len(authPwd) > 1 {
 		req.SetBasicAuth(authName, authPwd)
 	}
@@ -155,7 +154,6 @@ func (hc *HttpClient) PostWithRetry(url string, contentType string, data []byte,
 	for i := 0; i <= maxRetry; i++ {
 		resp, err = hc.Client.Post(url, contentType, io.NopCloser(bytes.NewReader(data)))
 		if err != nil {
-			// 请求失败，重试
 			continue
 		}
 		defer resp.Body.Close()

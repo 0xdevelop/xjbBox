@@ -88,7 +88,6 @@ func (method *XJBAPIMethod) validate() error {
 	case method.Execute == nil:
 		return errors.New("execute function is required")
 	case method.InputSchema["type"] != "object":
-		// MCP 官方 SDK 遇到缺失或非 object 的 schema 会 panic，必须在启动期拦住。
 		return errors.New("input schema with type object is required")
 	case len(method.Steps) > 0 && !method.Async:
 		return errors.New("steps are only available to async methods")

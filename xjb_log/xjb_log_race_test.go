@@ -14,7 +14,6 @@ import (
 // 说明：本包此前零测试，故 mainLogOnce 在本进程内尚未触发，这里正是对「并发首次初始化」
 // 这一真实竞争窗口的覆盖。enableSaveLogFile 默认 false → 不落文件、不建目录，只走 stdout。
 func TestSetupDefaultLog_ConcurrentLazyInit_NoRace(t *testing.T) {
-	// 并发前单线程把配置写好（不触发 mainLog 创建），避免落到默认 "/" 目录。
 	instanceConfig().productName = "xjb_log_racetest"
 	instanceConfig().productLogDir = t.TempDir()
 

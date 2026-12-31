@@ -146,7 +146,6 @@ func TestXJBORMSqliteCloseAndReopenGuard(t *testing.T) {
 		t.Fatalf("重复 Close() err=%v", err)
 	}
 
-	// Close 之后可以重新打开,句柄复用
 	if err := aSqlite.OpenWithConfig(XJBORMSqliteConfig{DBFilePath: dbPath}); err != nil {
 		t.Fatalf("Close 后重新 Open err=%v", err)
 	}

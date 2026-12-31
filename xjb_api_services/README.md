@@ -145,13 +145,13 @@ flowchart LR
 
 ## 异步任务
 
-方法设 `Async: true` 后，调用立即返回 `task_id`，SDK 在后台执行。内置 `task.get`、`task.list`、`task.cancel`，只能操作自己的任务。
+登记方法时在后面接 `.RunAsync()`，调用立即返回 `task_id`，SDK 在后台执行。内置 `task.get`、`task.list`、`task.cancel`，只能操作自己的任务。
 
 - `run_status`：`queued` 排队、`running` 执行中、`done` 已结束。
 - `process_status`：结束前为空；`success` 成功、`failed` 业务失败、`cancelled` 已取消、`system_error` 系统故障。
 - 任务记录在主库里，断线和重启都不丢。进程中断时执行到一半的任务会重跑，**`Execute` 必须幂等或自行查重**。
 - 参数和结果明文入库，不要放密码、令牌。
-- 需要展示业务阶段时，在方法的 `Steps` 里声明，执行中用 `BeginStep`、`ReportStatus` 上报，`task.get` 会返回完整时间线。
+- 需要展示业务阶段时，把步骤传给 `.RunAsync(steps...)`，执行中用 `BeginStep`、`ReportStatus` 上报，`task.get` 会返回完整时间线。
 - 停止服务时先等 5 秒，之后通过 `ctx` 取消，未完成的任务下次启动继续。
 - **多个实例共用一个库时，只能有一个实例执行任务**，其余设 `dispatch_enabled: false`。
 - MySQL 需要 8.0 以上。
@@ -160,7 +160,7 @@ flowchart LR
 
 父包带子包，名字逐级展开。目录、包、文件和结构体用同一条规则：`xjb_api_auth/xjb_api_auth_config` 里是 `XJBAPIAuthConfig`、`XJBAPIAuthConfigSession`。入口包只装配直属子包，更深的层级由各父包负责。`TestPackageTreeConvention` 会检查目录、文件、包名和入口包的装配层级。
 
-改动涉及数据库事务时，先读后写的事务统一用 `xjb_api_database.WriteTransaction`，它处理了 SQLite 锁升级失败和 MySQL 间隙锁死锁。并发测试默认只跑 SQLite，设 `XJB_API_TEST_MYSQL_DSN` 指向一个空库后会加跑 MySQL。
+修改 SDK 内部实现前先看[维护约束](../docs/maintenance.md)。并发测试默认只跑 SQLite，设 `XJB_API_TEST_MYSQL_DSN` 指向一个空库后会加跑 MySQL。
 
 `TestCallCube` 用“调用方 × 并发调用 × 轮次”的立方体检查身份、参数、响应、写入和任务不串、不丢、不重。缺省边长 8；改动并发、鉴权或任务相关代码后，用下面的命令跑满一百万次，`GOMAXPROCS` 可以限制占用：
 

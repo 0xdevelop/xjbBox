@@ -60,14 +60,12 @@ func TestNewXJBLogNoPanicOnUnwritableDir(t *testing.T) {
 	if !aLog.saveFileEnabled {
 		t.Fatal("创建失败不应改写配置语义(saveFileEnabled 保持 true)")
 	}
-	// 写日志不 panic 即为防护生效(修复前此处 SIGSEGV)
 	aLog.LogInfof("still alive [%s]", "ok")
 }
 
 // TestRolloverRebuildsHandle 日切触发句柄重建:换日期目录、按三态重新接线、关闭旧句柄。
 // 回归背景:修复前日切直接 SetOutput(rLog),丢 keepStdout 双输出与 stripANSI,旧句柄泄漏 fd。
 func TestRolloverRebuildsHandle(t *testing.T) {
-	// 句柄随进程存活(守护进程设计,无 Close API),windows 下 t.TempDir 清理会因文件占用失败
 	logDir, err := os.MkdirTemp("", "xjb_log_rollover")
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +79,6 @@ func TestRolloverRebuildsHandle(t *testing.T) {
 		t.Fatal("可写目录下启动应建出句柄")
 	}
 
-	// 伪造"昨天",促使日切判定生效
 	fakeYesterday := aLog.logDir + "/1970-01-01"
 	aLog.Lock()
 	aLog.logDirWithDate = fakeYesterday

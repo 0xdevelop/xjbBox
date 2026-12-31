@@ -103,7 +103,7 @@ func TestWritersAreServedInOrder(t *testing.T) {
 			order <- index
 			release()
 		}()
-		time.Sleep(5 * time.Millisecond) // 确保按编号先后进入队伍
+		time.Sleep(5 * time.Millisecond)
 	}
 	first()
 	for want := range waiting {

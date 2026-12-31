@@ -8,8 +8,6 @@ import (
 )
 
 func TestCustomLog(t *testing.T) {
-	// 传 "" = 测默认日志路径这条一等用法:darwin/windows → ./logs(已 gitignore);
-	// linux 非 root(如 CI)→ /var/log/<name> 不可写 → 库内降级只 stdout,顺带实测降级路径
 	xjb_log.SetupLogTools("testP", true, true, xjb_log.XJBLogStyleTrace, 3, xjb_log.XJBLogSaveHours, "")
 
 	for q := 0; q < 1; q++ {

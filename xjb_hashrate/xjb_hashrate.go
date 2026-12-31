@@ -66,7 +66,6 @@ func XJBHashRate2Format(baseHashRate *big.Float, toFormat HashRateUnitFormat, fS
 	z := new(big.Float).Mul(e, k)
 	y := new(big.Float).Mul(z, k)
 
-	// 构造格式化字符串，例如 "%.2f" 或 "%.3f"，根据 fsed 的值来决定
 	format := fmt.Sprintf("%%.%df", fSed)
 
 	cmHS := baseHashRate
@@ -172,7 +171,6 @@ func XJBHashRateFormatWithSed(hs *big.Float, fSed int) string {
 	z := new(big.Float).Mul(e, k)
 	y := new(big.Float).Mul(z, k)
 
-	// 构造格式化字符串，例如 "%.2f" 或 "%.3f"，根据 fsed 的值来决定
 	format := fmt.Sprintf("%%.%df", fSed)
 
 	switch {
@@ -196,7 +194,6 @@ func XJBHashRateFormatWithSed(hs *big.Float, fSed int) string {
 		if hs.Cmp(big.NewFloat(0)) <= 0 {
 			return "0 H/s"
 		}
-		// 注意这里使用了 "%.0f" 而不是传入的 fsed，确保返回的是一个没有小数的整数
 		return fmt.Sprintf("%.0f", hs) + " H/s"
 	}
 }

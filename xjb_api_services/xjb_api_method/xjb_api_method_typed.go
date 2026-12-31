@@ -47,7 +47,6 @@ func New[In, Out any](access XJBAPIMethodAccess, name string, description string
 			return nil, err
 		}
 		if json.Unmarshal(encoded, &input) != nil {
-			// 解码错误带有 Go 的结构体名和类型名，不能给调用方看。
 			return nil, invalidArguments(errors.New("a value is out of range"))
 		}
 		return execute(ctx, input)

@@ -114,8 +114,6 @@ func registerWithEmailCode(ctx context.Context, userName string, email string, p
 			return nil
 		}
 
-		// 建用户放进保存点：PostgreSQL 在唯一键冲突后会作废整个事务，
-		// 回滚到保存点才能继续把验证码标记为已消费。
 		var user *xjb_api_user_model.XJBAPIUser
 		createErr := tx.Transaction(func(savepoint *gorm.DB) error {
 			var err error

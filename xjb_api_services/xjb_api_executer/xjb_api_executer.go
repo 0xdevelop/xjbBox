@@ -87,7 +87,6 @@ func run(ctx context.Context, methodName string, arguments map[string]interface{
 		if ctx, err = authorize(ctx, method, arguments); err != nil {
 			return nil, err
 		}
-		// 凭证到此为止，业务和任务记录只看到业务参数。门禁关闭时同样移除。
 		delete(arguments, xjb_api_method.GateTokenArgument)
 	}
 	if method.Async {
@@ -156,6 +155,5 @@ func extractCall(method string, protocolParams interface{}) (string, interface{}
 	if !ok || methodName == "" {
 		return "", nil, fmt.Errorf("%w: tools/call params.name is required", ErrInvalidCall)
 	}
-	// MCP 的 tools/call 允许省略 arguments，四种协议按同一规则处理。
 	return methodName, callParams["arguments"], nil
 }

@@ -38,7 +38,6 @@ func XJBToolsFileRemoveAllInDir(dirPath string) {
 }
 
 func XJBToolsFileRemoveAllKeepRunLog(dirPath string) {
-	//dir, err := ioutil.ReadDir(dirPath)
 	dir, err := os.ReadDir(dirPath)
 	if err != nil {
 		XJBCheckDirisNoneToCreate(dirPath)

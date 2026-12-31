@@ -18,13 +18,7 @@ var (
 // EmailProviderResend 是当前唯一支持的邮件供应商取值。
 const EmailProviderResend = "resend"
 
-// 鉴权类型取值；未来新增类型在此常量组扩展并在门禁分发处加分支。
-//
-//	jwt    —— self-issuer：本服务自签自验、持 session 库表（缺省形态）；
-//	bridge —— 身份桥接：令牌由外部 IdP 签发，本服务用 IdP 公钥本地验签，
-//	          并在本地管理这批外部令牌（登出吊销——IdP 的 logout 只吊销它那侧的
-//	          refresh token，access token 在本地验签下仍有效到自然过期，
-//	          这一段只有本服务自己能拦）。
+// 鉴权类型。jwt 使用本地账户、登录凭证和 API key，为缺省值；bridge 只验证外部身份系统签发的令牌。
 const (
 	AuthTypeJWT    = "jwt"
 	AuthTypeBridge = "bridge"
@@ -273,7 +267,6 @@ func ValidateEmailConfig(config *XJBAPIAuthConfigEmail) error {
 
 // Validate supplied field syntax even when sending is disabled; only required presence depends on enabled.
 func validateEmailFieldSyntax(config *XJBAPIAuthConfigEmail) error {
-	// Bearer credentials cannot contain whitespace/control/non-ASCII characters. Actual authorization is the provider's job.
 	for _, ch := range config.APIKey {
 		if ch < 33 || ch > 126 {
 			return errors.New("auth_cfg.email.api_key has invalid characters")

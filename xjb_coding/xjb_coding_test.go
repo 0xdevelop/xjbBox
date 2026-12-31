@@ -78,14 +78,14 @@ func TestMatchIgnoreRule(t *testing.T) {
 		baseName string
 		want     bool
 	}{
-		{[]string{"vendor"}, "sub/vendor", "vendor", true},        // 裸名匹配任意层级
-		{[]string{"vendor/"}, "vendor", "vendor", true},           // 尾部斜杠归一
-		{[]string{"./cmd/demo"}, "cmd/demo", "demo", true},        // ./ 前缀归一
-		{[]string{"cmd/demo"}, "cmd/demo/sub", "sub", true},       // 路径前缀盖住子树
-		{[]string{"cmd/demo"}, "cmd/demofake", "demofake", false}, // 前缀不越界
-		{[]string{"*.pb.go"}, "api/api.pb.go", "api.pb.go", true}, // glob 按文件名
-		{[]string{"*.pb.go"}, "api/api.go", "api.go", false},      //
-		{[]string{"", "  "}, "main.go", "main.go", false},         // 空条目跳过
+		{[]string{"vendor"}, "sub/vendor", "vendor", true},
+		{[]string{"vendor/"}, "vendor", "vendor", true},
+		{[]string{"./cmd/demo"}, "cmd/demo", "demo", true},
+		{[]string{"cmd/demo"}, "cmd/demo/sub", "sub", true},
+		{[]string{"cmd/demo"}, "cmd/demofake", "demofake", false},
+		{[]string{"*.pb.go"}, "api/api.pb.go", "api.pb.go", true},
+		{[]string{"*.pb.go"}, "api/api.go", "api.go", false},
+		{[]string{"", "  "}, "main.go", "main.go", false},
 	}
 	for _, tc := range cases {
 		if got := matchIgnoreRule(tc.rules, tc.relPath, tc.baseName); got != tc.want {

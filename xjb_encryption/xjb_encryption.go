@@ -30,15 +30,15 @@ var mutex sync.Mutex
 
 // GetEncryptionLibVersion 获取加密库版本
 func GetEncryptionLibVersion() (version string) {
-	mutex.Lock()         // 在函数开始处加锁
-	defer mutex.Unlock() // 确保函数退出时解锁
+	mutex.Lock()
+	defer mutex.Unlock()
 
 	return C.GoString(C.XJB_getVerison())
 }
 
 func XJBMd5(srcString string) string {
-	mutex.Lock()         // 在函数开始处加锁
-	defer mutex.Unlock() // 确保函数退出时解锁
+	mutex.Lock()
+	defer mutex.Unlock()
 
 	srcCasting := C.CString(srcString)
 	defer C.free(unsafe.Pointer(srcCasting))
@@ -52,8 +52,8 @@ func XJBMd5(srcString string) string {
 
 // XJBMD5EncryptionGo MD5加密
 func XJBMD5EncryptionGo(str string) string {
-	mutex.Lock()         // 在函数开始处加锁
-	defer mutex.Unlock() // 确保函数退出时解锁
+	mutex.Lock()
+	defer mutex.Unlock()
 
 	h := md5.New()
 	h.Write([]byte(str))
@@ -64,8 +64,8 @@ func XJBMD5EncryptionGo(str string) string {
 //
 // Deprecated: 请使用 XJBEnc() 替代，该函数将在 v0.1.111 以后 弃用，并随时删除
 func XJBEncryptionGo(srcString string, keyString string) (resultStr string) {
-	mutex.Lock()         // 在函数开始处加锁
-	defer mutex.Unlock() // 确保函数退出时解锁
+	mutex.Lock()
+	defer mutex.Unlock()
 
 	srcCasting := C.CString(srcString)
 	defer C.free(unsafe.Pointer(srcCasting))
@@ -76,7 +76,7 @@ func XJBEncryptionGo(srcString string, keyString string) (resultStr string) {
 	resultMemSize := C.strlen(srcCasting) * 2
 	CStr := (*C.char)(unsafe.Pointer(C.malloc(resultMemSize + 8 + 2)))
 	if CStr == nil {
-		return "" // 或者返回一个错误
+		return ""
 	}
 	defer C.free(unsafe.Pointer(CStr))
 
@@ -90,8 +90,8 @@ func XJBEncryptionGo(srcString string, keyString string) (resultStr string) {
 //
 // Deprecated: 请使用 XJBDec() 替代，该函数将在 v0.1.111 以后 弃用，并随时删除
 func XJBDecryptionGo(srcString string, keyString string) (resultStr string) {
-	mutex.Lock()         // 在函数开始处加锁
-	defer mutex.Unlock() // 确保函数退出时解锁
+	mutex.Lock()
+	defer mutex.Unlock()
 
 	srcCasting := C.CString(srcString)
 	defer C.free(unsafe.Pointer(srcCasting))
@@ -102,7 +102,7 @@ func XJBDecryptionGo(srcString string, keyString string) (resultStr string) {
 	resultMemSize := C.strlen(srcCasting) * 2
 	CStr := (*C.char)(unsafe.Pointer(C.malloc(resultMemSize)))
 	if CStr == nil {
-		return "" // 或者返回一个错误
+		return ""
 	}
 	defer C.free(unsafe.Pointer(CStr))
 
@@ -116,8 +116,8 @@ func XJBDecryptionGo(srcString string, keyString string) (resultStr string) {
 //
 // Deprecated: 请使用 XJBEnc() 替代，该函数将在 v0.1.111 以后 弃用，并随时删除
 func XJBEncryptionGoReturnStringLength(srcString string, keyString string) (resultStr string, stringLength int) {
-	mutex.Lock()         // 在函数开始处加锁
-	defer mutex.Unlock() // 确保函数退出时解锁
+	mutex.Lock()
+	defer mutex.Unlock()
 
 	srcCasting := C.CString(srcString)
 	defer C.free(unsafe.Pointer(srcCasting))
@@ -128,7 +128,7 @@ func XJBEncryptionGoReturnStringLength(srcString string, keyString string) (resu
 	resultMemSize := C.strlen(srcCasting) * 2
 	CStr := (*C.char)(unsafe.Pointer(C.malloc(resultMemSize + 8 + 2)))
 	if CStr == nil {
-		return "", 0 // 或者返回一个错误
+		return "", 0
 	}
 	defer C.free(unsafe.Pointer(CStr))
 
@@ -142,8 +142,8 @@ func XJBEncryptionGoReturnStringLength(srcString string, keyString string) (resu
 //
 // Deprecated: 请使用 XJBDec() 替代，该函数将在 v0.1.111 以后 弃用，并随时删除
 func XJBDecryptionGoWithLength(srcString string, keyString string, stringLength int) (resultStr string) {
-	mutex.Lock()         // 在函数开始处加锁
-	defer mutex.Unlock() // 确保函数退出时解锁
+	mutex.Lock()
+	defer mutex.Unlock()
 
 	srcCasting := C.CString(srcString)
 	defer C.free(unsafe.Pointer(srcCasting))
@@ -153,7 +153,7 @@ func XJBDecryptionGoWithLength(srcString string, keyString string, stringLength 
 
 	CStr := (*C.char)(unsafe.Pointer(C.malloc(C.size_t(stringLength))))
 	if CStr == nil {
-		return "" // 或者返回一个错误
+		return ""
 	}
 	defer C.free(unsafe.Pointer(CStr))
 
@@ -165,8 +165,8 @@ func XJBDecryptionGoWithLength(srcString string, keyString string, stringLength 
 
 // XJBEnc 加密
 func XJBEnc(srcString string, keyString string) (resultStr string) {
-	mutex.Lock()         // 在函数开始处加锁
-	defer mutex.Unlock() // 确保函数退出时解锁
+	mutex.Lock()
+	defer mutex.Unlock()
 
 	srcCasting := C.CString(srcString)
 	cKeyString := C.CString(keyString)
@@ -177,7 +177,7 @@ func XJBEnc(srcString string, keyString string) (resultStr string) {
 	length := int(C.fatal_enc(srcCasting, &output, cKeyString))
 
 	if length <= 0 {
-		return "" // 或者处理错误
+		return ""
 	}
 
 	result := C.GoString(output)
@@ -188,8 +188,8 @@ func XJBEnc(srcString string, keyString string) (resultStr string) {
 
 // XJBDec 解密
 func XJBDec(srcString string, keyString string) (resultStr string) {
-	mutex.Lock()         // 在函数开始处加锁
-	defer mutex.Unlock() // 确保函数退出时解锁
+	mutex.Lock()
+	defer mutex.Unlock()
 
 	srcCasting := C.CString(srcString)
 	cKeyString := C.CString(keyString)
@@ -200,7 +200,7 @@ func XJBDec(srcString string, keyString string) (resultStr string) {
 	length := int(C.fatal_dec(srcCasting, &output, cKeyString))
 
 	if length <= 0 {
-		return "" // 或者处理错误
+		return ""
 	}
 
 	result := C.GoString(output)
@@ -211,8 +211,8 @@ func XJBDec(srcString string, keyString string) (resultStr string) {
 
 // XJBEncPlus 加密Plus
 func XJBEncPlus(srcString string, keyString string) (resultStr string) {
-	mutex.Lock()         // 在函数开始处加锁
-	defer mutex.Unlock() // 确保函数退出时解锁
+	mutex.Lock()
+	defer mutex.Unlock()
 
 	srcCasting := C.CString(srcString)
 	cKeyString := C.CString(keyString)
@@ -223,7 +223,7 @@ func XJBEncPlus(srcString string, keyString string) (resultStr string) {
 	length := int(C.xjb_enc(srcCasting, &output, cKeyString))
 
 	if length <= 0 {
-		return "" // 或者处理错误
+		return ""
 	}
 
 	result := C.GoString(output)
@@ -234,8 +234,8 @@ func XJBEncPlus(srcString string, keyString string) (resultStr string) {
 
 // XJBDecPlus 解密Plus
 func XJBDecPlus(srcString string, keyString string) (resultStr string) {
-	mutex.Lock()         // 在函数开始处加锁
-	defer mutex.Unlock() // 确保函数退出时解锁
+	mutex.Lock()
+	defer mutex.Unlock()
 
 	srcCasting := C.CString(srcString)
 	cKeyString := C.CString(keyString)
@@ -246,7 +246,7 @@ func XJBDecPlus(srcString string, keyString string) (resultStr string) {
 	length := int(C.xjb_dec(srcCasting, &output, cKeyString))
 
 	if length <= 0 {
-		return "" // 或者处理错误
+		return ""
 	}
 
 	result := C.GoString(output)
@@ -256,8 +256,8 @@ func XJBDecPlus(srcString string, keyString string) (resultStr string) {
 }
 
 func FatalEnc(srcString string, keyString string) string {
-	mutex.Lock()         // 在函数开始处加锁
-	defer mutex.Unlock() // 确保函数退出时解锁
+	mutex.Lock()
+	defer mutex.Unlock()
 
 	srcCasting := C.CString(srcString)
 	cKeyString := C.CString(keyString)
@@ -266,7 +266,7 @@ func FatalEnc(srcString string, keyString string) string {
 
 	var output *C.char
 	length := int(C.fatal_enc(srcCasting, &output, cKeyString))
-	defer C.free(unsafe.Pointer(output)) // Ensure we free the memory allocated in C
+	defer C.free(unsafe.Pointer(output))
 
 	if length <= 0 {
 		return ""
@@ -276,8 +276,8 @@ func FatalEnc(srcString string, keyString string) string {
 }
 
 func FatalDec(srcString string, keyString string) string {
-	mutex.Lock()         // 在函数开始处加锁
-	defer mutex.Unlock() // 确保函数退出时解锁
+	mutex.Lock()
+	defer mutex.Unlock()
 
 	srcCasting := C.CString(srcString)
 	cKeyString := C.CString(keyString)
@@ -286,7 +286,7 @@ func FatalDec(srcString string, keyString string) string {
 
 	var output *C.char
 	length := int(C.fatal_dec(srcCasting, &output, cKeyString))
-	defer C.free(unsafe.Pointer(output)) // Ensure we free the memory allocated in C
+	defer C.free(unsafe.Pointer(output))
 
 	if length <= 0 {
 		return ""

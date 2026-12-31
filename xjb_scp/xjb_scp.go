@@ -16,7 +16,6 @@ import (
 // XJBToolsScpSetup 初始化SCP连接
 func XJBToolsScpSetup(addressIPAndPort, userName, password string) scp.Client {
 	clientConfig, _ := auth.PasswordKey(userName, password, ssh.InsecureIgnoreHostKey())
-	// Create a new SCP client.
 	client := scp.NewClient(addressIPAndPort, &clientConfig)
 
 	err := client.Connect()
@@ -31,7 +30,6 @@ func XJBToolsScpSetup(addressIPAndPort, userName, password string) scp.Client {
 func XJBToolsScpDownloadFileAndResult(addressIPAndPort, userName, password, srcFilePath, saveFilePath string) bool {
 	client := XJBToolsScpSetup(addressIPAndPort, userName, password)
 
-	// Create a local file to write to.
 	f, err := os.OpenFile(saveFilePath, os.O_RDWR|os.O_CREATE, 0777)
 	if err != nil {
 		xjb_log.LogErrorf("保存文件失败")
@@ -39,8 +37,6 @@ func XJBToolsScpDownloadFileAndResult(addressIPAndPort, userName, password, srcF
 	}
 	defer f.Close()
 
-	// Use a file name with exotic characters and spaces in them.
-	// If this test works for this, simpler files should not be a problem.
 	err = client.CopyFromRemote(context.Background(), f, srcFilePath)
 	if err != nil {
 		xjb_log.LogErrorf("下载文件失败：%s", err.Error())

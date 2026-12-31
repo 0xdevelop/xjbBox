@@ -81,7 +81,7 @@ func TestNewXJBCloudStore_OSSOK(t *testing.T) {
 	cfg := fullS3Config()
 	cfg.Provider = xjb_cloud_store_common.XJBCloudStoreProvider_AliYun_Oss
 	cfg.Endpoint = "https://oss-cn-hangzhou.aliyuncs.com"
-	cfg.Region = "" // OSS 忽略 region
+	cfg.Region = ""
 	store, err := NewXJBCloudStore(cfg)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

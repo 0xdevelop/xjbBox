@@ -124,7 +124,6 @@ func runCube(t *testing.T, db *gorm.DB, size int) {
 		APIKeyMethod("cube.read", "", echo),
 		LoginMethod("cube.login", "", echo),
 		APIKeyMethod("cube.write", "", func(ctx context.Context, input cubeInput) (cubeOutput, error) {
-			// 先读后写同一行：隔离或加锁有误就会丢更新。
 			err := xjb_api_database.WriteTransaction(db.WithContext(ctx), &cubeCounter{}, func(tx *gorm.DB) error {
 				var counter cubeCounter
 				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&counter, "id = ?", input.Y+1).Error; err != nil {
@@ -163,9 +162,8 @@ func runCube(t *testing.T, db *gorm.DB, size int) {
 	}
 
 	stageOf := func(z int) int { return z * cubeStageEnd / size }
-	writeRows := max(1, size/10) // 写库和建任务较重，只占每批的一部分
+	writeRows := max(1, size/10)
 	wantHooked, wantWrites, wantTasks := int64(0), 0, 0
-	// 同时活跃的调用方不超过 CPU 数的两倍，压的是交错而不是把机器占满。
 	active := make(chan struct{}, 2*runtime.GOMAXPROCS(0))
 	began, previousStage := time.Now(), -1
 	for z := range size {
@@ -207,7 +205,7 @@ func runCube(t *testing.T, db *gorm.DB, size int) {
 					count = writeRows
 				}
 				caller.checkBatch(t, method, z, count, denied, stage == cubeAsync)
-				if count < size { // 同一轮里读写混跑
+				if count < size {
 					caller.checkBatch(t, "cube.read", z, size, false, false)
 				}
 			}()
@@ -235,7 +233,7 @@ func runCube(t *testing.T, db *gorm.DB, size int) {
 	for deadline := time.Now().Add(60 * time.Second); taskRuns.Load() < int64(wantTasks) && time.Now().Before(deadline); {
 		time.Sleep(20 * time.Millisecond)
 	}
-	StopAPIServices() // 等在途任务写完结果
+	StopAPIServices()
 	if hooked.Load() != wantHooked {
 		t.Errorf("callback ran %d times, want %d", hooked.Load(), wantHooked)
 	}

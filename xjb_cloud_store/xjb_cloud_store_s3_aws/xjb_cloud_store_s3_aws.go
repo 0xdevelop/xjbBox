@@ -37,7 +37,6 @@ func NewXJBCloudStoreS3AWS(cfg xjb_cloud_store_common.XJBCloudStoreConfig) (*XJB
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	// S3 签名 v4 必须有 region；真实 AWS 用真实地域，自定义端点可填任意非空占位地域。
 	if cfg.Region == "" {
 		return nil, xjb_cloud_store_common.ErrXJBCloudStoreRegionRequired
 	}

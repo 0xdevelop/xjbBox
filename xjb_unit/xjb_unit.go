@@ -73,44 +73,40 @@ type XJBUnit struct {
 
 // UnitBitCovertToUnitBytes 以2进制计算方式 将 Bit(比特) 换算成 Byte (字节)
 func UnitBitCovertToUnitBytes(aBit *xjb_unit_bit.XJBUnitBit) *xjb_unit_bytes.XJBUnitBytes {
-	// 初始比特值
 	bits := aBit.BitValue
 	returnBytes := &xjb_unit_bytes.XJBUnitBytes{}
 
-	// 根据比特的单位进行相应的换算
 	switch aBit.Unit {
 	case xjb_unit_bit.UnitBitsBit:
 		returnBytes.Unit = xjb_unit_bytes.UnitBytesByte
-	case xjb_unit_bit.UnitBitsKiloBit: // Kilobit
+	case xjb_unit_bit.UnitBitsKiloBit:
 		bits.Mul(bits, big.NewFloat(1024))
 		returnBytes.Unit = xjb_unit_bytes.UnitBytesKiloBytes
-	case xjb_unit_bit.UnitBitsMegaBit: // Megabit
+	case xjb_unit_bit.UnitBitsMegaBit:
 		bits.Mul(bits, big.NewFloat(1024*1024))
 		returnBytes.Unit = xjb_unit_bytes.UnitBytesMegaBytes
-	case xjb_unit_bit.UnitBitsGigaBit: // Gigabit
+	case xjb_unit_bit.UnitBitsGigaBit:
 		bits.Mul(bits, big.NewFloat(1024*1024*1024))
 		returnBytes.Unit = xjb_unit_bytes.UnitBytesGigaBytes
-	case xjb_unit_bit.UnitBitsTeraBit: // Terabit
+	case xjb_unit_bit.UnitBitsTeraBit:
 		bits.Mul(bits, big.NewFloat(1024*1024*1024*1024))
 		returnBytes.Unit = xjb_unit_bytes.UnitBytesTeraBytes
-	case xjb_unit_bit.UnitBitsPetaBit: // Petabit
+	case xjb_unit_bit.UnitBitsPetaBit:
 		bits.Mul(bits, big.NewFloat(1024*1024*1024*1024*1024))
 		returnBytes.Unit = xjb_unit_bytes.UnitBytesPetaBytes
-	case xjb_unit_bit.UnitBitsExaBit: // Exabit
+	case xjb_unit_bit.UnitBitsExaBit:
 		bits.Mul(bits, big.NewFloat(1024*1024*1024*1024*1024*1024))
 		returnBytes.Unit = xjb_unit_bytes.UnitBytesExaBytes
-	case xjb_unit_bit.UnitBitsZettaBit: // Zettabit
+	case xjb_unit_bit.UnitBitsZettaBit:
 		bits.Mul(bits, big.NewFloat(1024*1024*1024*1024*1024*1024*1024))
 		returnBytes.Unit = xjb_unit_bytes.UnitBytesZettaBytes
-	case xjb_unit_bit.UnitBitsYottaBit: // Yottabit
+	case xjb_unit_bit.UnitBitsYottaBit:
 		bits.Mul(bits, big.NewFloat(1024*1024*1024*1024*1024*1024*1024*1024))
 		returnBytes.Unit = xjb_unit_bytes.UnitBytesYottaBytes
 	}
 
-	// 将比特转换为字节
 	bits.Quo(bits, big.NewFloat(8))
 
-	// 设定字节值
 	returnBytes.BytesValue = bits
 
 	return returnBytes
@@ -118,44 +114,40 @@ func UnitBitCovertToUnitBytes(aBit *xjb_unit_bit.XJBUnitBit) *xjb_unit_bytes.XJB
 
 // UnitBytesCovertToUnitBit 以2进制计算方式 将 Byte (字节)  换算成 Bit(比特)
 func UnitBytesCovertToUnitBit(aBytes *xjb_unit_bytes.XJBUnitBytes) *xjb_unit_bit.XJBUnitBit {
-	// 初始字节值
 	bytes := aBytes.BytesValue
 	returnBit := &xjb_unit_bit.XJBUnitBit{}
 
-	// 将字节转换为比特
 	bytes.Mul(bytes, big.NewFloat(8))
 
-	// 根据字节的单位进行相应的换算
 	switch aBytes.Unit {
-	case xjb_unit_bytes.UnitBytesByte: // Byte
+	case xjb_unit_bytes.UnitBytesByte:
 		returnBit.Unit = xjb_unit_bit.UnitBitsBit
-	case xjb_unit_bytes.UnitBytesKiloBytes: // KiloBytes
+	case xjb_unit_bytes.UnitBytesKiloBytes:
 		bytes.Mul(bytes, big.NewFloat(1024))
 		returnBit.Unit = xjb_unit_bit.UnitBitsKiloBit
-	case xjb_unit_bytes.UnitBytesMegaBytes: // MegaBytes
+	case xjb_unit_bytes.UnitBytesMegaBytes:
 		bytes.Mul(bytes, big.NewFloat(1024*1024))
 		returnBit.Unit = xjb_unit_bit.UnitBitsMegaBit
-	case xjb_unit_bytes.UnitBytesGigaBytes: // GigaBytes
+	case xjb_unit_bytes.UnitBytesGigaBytes:
 		bytes.Mul(bytes, big.NewFloat(1024*1024*1024))
 		returnBit.Unit = xjb_unit_bit.UnitBitsGigaBit
-	case xjb_unit_bytes.UnitBytesTeraBytes: // TeraBytes
+	case xjb_unit_bytes.UnitBytesTeraBytes:
 		bytes.Mul(bytes, big.NewFloat(1024*1024*1024*1024))
 		returnBit.Unit = xjb_unit_bit.UnitBitsTeraBit
-	case xjb_unit_bytes.UnitBytesPetaBytes: // PetaBytes
+	case xjb_unit_bytes.UnitBytesPetaBytes:
 		bytes.Mul(bytes, big.NewFloat(1024*1024*1024*1024*1024))
 		returnBit.Unit = xjb_unit_bit.UnitBitsPetaBit
-	case xjb_unit_bytes.UnitBytesExaBytes: // ExaBytes
+	case xjb_unit_bytes.UnitBytesExaBytes:
 		bytes.Mul(bytes, big.NewFloat(1024*1024*1024*1024*1024*1024))
 		returnBit.Unit = xjb_unit_bit.UnitBitsExaBit
-	case xjb_unit_bytes.UnitBytesZettaBytes: // ZettaBytes
+	case xjb_unit_bytes.UnitBytesZettaBytes:
 		bytes.Mul(bytes, big.NewFloat(1024*1024*1024*1024*1024*1024*1024))
 		returnBit.Unit = xjb_unit_bit.UnitBitsZettaBit
-	case xjb_unit_bytes.UnitBytesYottaBytes: // YottaBytes
+	case xjb_unit_bytes.UnitBytesYottaBytes:
 		bytes.Mul(bytes, big.NewFloat(1024*1024*1024*1024*1024*1024*1024*1024))
 		returnBit.Unit = xjb_unit_bit.UnitBitsYottaBit
 	}
 
-	// 设定比特值
 	returnBit.BitValue = bytes
 
 	return returnBit
@@ -173,7 +165,6 @@ func NewWithBitFormat(bitString string, resultUnitType UnitType) *XJBUnit {
 		Unit:     unitType,
 	}
 
-	// 根据结果单位类型来进行单位换算
 	switch resultUnitType {
 	case UnitTypeKilo:
 		abitInfo.Unit = xjb_unit_bit.UnitBitsKiloBit
@@ -192,7 +183,6 @@ func NewWithBitFormat(bitString string, resultUnitType UnitType) *XJBUnit {
 	case UnitTypeYotta:
 		abitInfo.Unit = xjb_unit_bit.UnitBitsYottaBit
 	case UnitTypeAuto:
-		// 递减处理，直到找到最合适的单位
 		for bigNum.Cmp(big.NewFloat(1024)) >= 0 && unitType < xjb_unit_bit.UnitBitsYottaBit {
 			unitType++
 			bigNum.Quo(bigNum, big.NewFloat(1024))
@@ -219,7 +209,6 @@ func NewWithBytesFormat(BytesString string, resultUnitType UnitType) *XJBUnit {
 		Unit:       unitType,
 	}
 
-	// 根据结果单位类型来进行单位换算
 	switch resultUnitType {
 	case UnitTypeKilo:
 		aBytes.Unit = xjb_unit_bytes.UnitBytesKiloBytes
@@ -238,7 +227,6 @@ func NewWithBytesFormat(BytesString string, resultUnitType UnitType) *XJBUnit {
 	case UnitTypeYotta:
 		aBytes.Unit = xjb_unit_bytes.UnitBytesYottaBytes
 	case UnitTypeAuto:
-		// 递减处理，直到找到最合适的单位
 		for bigNum.Cmp(big.NewFloat(1024)) >= 0 && unitType < xjb_unit_bytes.UnitBytesYottaBytes {
 			unitType++
 			bigNum.Quo(bigNum, big.NewFloat(1024))

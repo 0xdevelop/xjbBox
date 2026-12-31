@@ -64,7 +64,6 @@ func serveWebSocket(
 	writer http.ResponseWriter,
 	request *http.Request,
 ) {
-	// 必须在升级前计数：升级后连接脱离 http.Server 管理，停止流程可能已经开始等待。
 	webSocketHandlers.Add(1)
 	defer webSocketHandlers.Done()
 	connection, err := websocket.Accept(
@@ -171,12 +170,10 @@ func processWebSocketRequest(
 		request.Params,
 		encryptionKey,
 	)
-	// 通知不论成败都不回包。
 	if request.IsNotification() {
 		return nil, true, nil
 	}
 	if err != nil {
-		// 单次调用失败只回本次请求的错误，同一连接上的其他调用不受影响。
 		rpcError := &xjb_api_jsonRPC_protocol.XJBAPIJsonRPCError{Code: -32603, Message: xjb_api_executer.ErrInternal.Error()}
 		if errors.Is(err, xjb_api_executer.ErrInvalidCall) {
 			rpcError = &xjb_api_jsonRPC_protocol.XJBAPIJsonRPCError{Code: -32602, Message: err.Error()}

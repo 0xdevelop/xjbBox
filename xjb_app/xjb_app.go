@@ -41,9 +41,7 @@ type App struct {
 }
 
 func (app *App) getAppRunAsDir() {
-	// 获取当前执行程序的路径
 	exePath, _ := os.Executable()
-	// 获取当前执行程序所在的文件夹
 	app.AppRunAsDir = filepath.Dir(exePath)
 	if app.CurrentRunMode == xjbBox.RunModeDebug {
 		app.AppRunAsDir = "."

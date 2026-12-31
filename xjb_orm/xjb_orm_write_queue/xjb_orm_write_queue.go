@@ -108,7 +108,6 @@ func (pool *Pool) BeginTx(ctx context.Context, options *sql.TxOptions) (gorm.Con
 		release()
 		return nil, err
 	}
-	// 上下文取消时 database/sql 会自动回滚，这里跟着让出，不依赖调用方再收尾。
 	stop := context.AfterFunc(ctx, release)
 	return &transaction{Tx: tx, pool: pool, release: func() { stop(); release() }}, nil
 }

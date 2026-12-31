@@ -55,7 +55,7 @@ func signTestJWT(t *testing.T, key *ecdsa.PrivateKey, alg string, claims map[str
 		s.FillBytes(signature[32:])
 	case "none":
 		signature = nil
-	default: // HS256 混淆
+	default:
 		mac := hmac.New(sha256.New, []byte("shared-secret"))
 		mac.Write([]byte(signingInput))
 		signature = mac.Sum(nil)

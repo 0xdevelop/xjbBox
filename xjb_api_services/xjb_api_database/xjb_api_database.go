@@ -29,12 +29,10 @@ func Set(db *gorm.DB) error {
 	defer databaseMutex.Unlock()
 	configCopy := *db.Config
 	configCopy.NowFunc = func() time.Time { return time.Now().UTC() }
-	// 注册流程依赖保存点隔离唯一键冲突，宿主关闭嵌套事务时这里仍需开启。
 	configCopy.DisableNestedTransaction = false
 	session := db.Session(&gorm.Session{NewDB: true})
 	session.Config = &configCopy
 	if db.Dialector.Name() == "sqlite" {
-		// 宿主没用 xjb_storage 打开时，API 自己的写入也要排队。
 		pool, err := xjb_orm_write_queue.Of(db)
 		if err != nil {
 			return err
@@ -64,10 +62,7 @@ func GormDB(ctx context.Context) (*gorm.DB, error) {
 }
 
 // WriteTransaction 执行一个会写库的事务，允许先读后写。model 是事务要写的任意一张表。
-//
-// SQLite 的事务从读升级为写时，遇到其他写入会立刻报 database is locked，不等待；
-// 所以先发一条不匹配任何行的删除，开头就排队拿到写锁。
-// MySQL 缺省的可重复读会给不存在的行加间隙锁，并发插入互相死锁；读已提交没有间隙锁。
+// API 包里先读后写的事务都要用它，不直接用 db.Transaction。
 func WriteTransaction(db *gorm.DB, model interface{}, run func(tx *gorm.DB) error) error {
 	if db.Dialector.Name() == "sqlite" {
 		return db.Transaction(func(tx *gorm.DB) error {

@@ -15,9 +15,8 @@ const (
 	defaultMysqlConnMaxIdleTime = time.Minute
 )
 
-// XJBORMMysqlConfig 一个 mysql 数据源的连接身份与连接池参数。
-// 连接身份字段(DBUser/DBName/DBHost/DBPort)无默认值，零值直接报错——公用层不兜底 localhost/3306。
-// ConnMaxOpen 零值不限制连接总数；ConnMaxLifetime 零值不限制连接存活时间。
+// XJBORMMysqlConfig 是一个 MySQL 数据源的连接参数。DBUser、DBName、DBHost、DBPort 必填。
+// ConnMaxOpen 和 ConnMaxLifetime 为 0 时不限制。
 type XJBORMMysqlConfig struct {
 	DBUser          string
 	DBPwd           string // 允许为空，对应无密码账号
@@ -31,8 +30,7 @@ type XJBORMMysqlConfig struct {
 	ConnMaxLifetime time.Duration
 }
 
-// validate 参数校验；ConnMaxIdle > ConnMaxOpen 时 database/sql 会静默把 idle 压到 open，
-// 这里改为直接拒绝，避免配置写错却查不出来。
+// validate 检查必填项和取值范围，ConnMaxIdle 不能大于 ConnMaxOpen。
 func (cfg *XJBORMMysqlConfig) validate() error {
 	if cfg.DBUser == "" {
 		return fmt.Errorf("xjb_orm_mysql: DBUser is required")

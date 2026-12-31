@@ -67,7 +67,6 @@ func TestAccessDecidesWhoCanCallAndSee(t *testing.T) {
 		})
 	}
 
-	// 进程内调用走同一套规则。
 	if _, err := Call(context.Background(), "host.login", nil); !errors.Is(err, ErrPermissionDenied) {
 		t.Fatalf("in-process anonymous call returned %v", err)
 	}

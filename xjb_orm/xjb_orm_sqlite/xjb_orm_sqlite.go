@@ -137,7 +137,7 @@ func (gtSqlite *XJBORMSqlite) sqliteDB() (*gorm.DB, error) {
 	return gtSqlite.SqliteDB, nil
 }
 
-// InsertData 数据不存在时插入
+// InsertData 按 dataModel 的非零字段查询，不存在时插入，已存在时把记录读回 dataModel。可并发调用。
 func (gtSqlite *XJBORMSqlite) InsertData(dataModel interface{}) error {
 	db, err := gtSqlite.sqliteDB()
 	if err != nil {

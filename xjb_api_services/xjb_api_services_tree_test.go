@@ -85,12 +85,10 @@ func TestPackageTreeConvention(t *testing.T) {
 				}
 			}
 		}
-		// 示例放在外部测试包，和宿主一样只能用导出的入口。
 		packageName := strings.TrimSuffix(file.Name.Name, "_test")
 		if packageName != parent {
 			t.Errorf("%s declares package %s, want %s", path, file.Name.Name, parent)
 		}
-		// 生成文件以 .proto 源文件命名。
 		if !strings.HasSuffix(path, ".pb.go") && !strings.HasPrefix(entry.Name(), parent) {
 			t.Errorf("file %s is not named after its package", path)
 		}
