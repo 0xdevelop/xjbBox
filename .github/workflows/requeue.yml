@@ -30,3 +30,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          REQUIRE_HEAD: ${{ github.event.workflow_run.name == 'Release' }}

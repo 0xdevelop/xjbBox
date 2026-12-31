@@ -1,5 +1,6 @@
 # 由 git_tag.sh 触发，也可以在 Actions 页面手动运行，说明见 docs/runner.md
 name: Release
+run-name: "Release ${{ inputs.version || '自动版本' }}"
 
 on:
   workflow_dispatch:
@@ -21,9 +22,14 @@ jobs:
   Prepare:
     if: ${{ !github.event.repository.fork && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      actions: read
+      contents: read
     outputs:
       version: ${{ steps.prepare.outputs.version }}
       sha: ${{ steps.prepare.outputs.sha }}
+      tested: ${{ steps.prepare.outputs.tested }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,14 +46,19 @@ jobs:
           path: release.bundle
           if-no-files-found: error
 
+  # main 上测试过的提交跳过这一步
   Testing:
     needs: Prepare
+    if: needs.Prepare.outputs.tested == 'false'
     uses: ./.github/workflows/test.yml
     with:
       candidate: ${{ needs.Prepare.outputs.sha }}
 
   Release:
     needs: [Prepare, Testing]
+    if: >-
+      !cancelled() && needs.Prepare.result == 'success' &&
+      (needs.Testing.result == 'success' || needs.Prepare.outputs.tested == 'true')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -66,6 +77,8 @@ jobs:
 
   RemoveOldRelease:
     needs: [Prepare, Release]
+    if: "!cancelled() && needs.Release.result == 'success'"
+    continue-on-error: true
     runs-on: ubuntu-24.04
     permissions:
       contents: write
