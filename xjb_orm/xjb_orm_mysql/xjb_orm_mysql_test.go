@@ -39,7 +39,6 @@ func TestXJBORMMysqlConfigValidate(t *testing.T) {
 			if (err != nil) != aCase.wantErr {
 				t.Fatalf("validate() err=%v, wantErr=%v", err, aCase.wantErr)
 			}
-			// New 在校验不过时必须先返回 error,不能进到真实拨号
 			if aCase.wantErr {
 				if _, newErr := New(cfg); newErr == nil {
 					t.Fatalf("New() 应在参数校验阶段失败")

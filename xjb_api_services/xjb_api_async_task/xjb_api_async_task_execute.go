@@ -89,7 +89,6 @@ func claimNext(ctx context.Context) (*xjb_api_async_task_model.XJBAPIAsyncTask, 
 			if findErr != nil {
 				return findErr
 			}
-			// 先取出轮次再更新，不依赖 GORM 是否把表达式结果写回结构体。
 			attempt := task.ExecutionCount + 1
 			if updateErr := tx.Model(task).Updates(updates).Error; updateErr != nil {
 				return updateErr
@@ -149,8 +148,6 @@ func executeClaimed(ctx context.Context, task *xjb_api_async_task_model.XJBAPIAs
 			xjb_log.LogErrorf("async task failed: task_id=%s method=%s: %v", task.TaskID, task.Method, err)
 		}
 	}
-	// 写终态不受执行期限和停止信号影响，否则已完成的结果会丢失并被重跑。
-	// 业务已经执行完，数据库短暂不可用时多试几次，不轻易丢掉结果。
 	for attempt := 1; attempt <= outcomeWriteAttempts; attempt++ {
 		if err = writeOutcome(context.WithoutCancel(ctx), task, end); err == nil || errors.Is(err, ErrTaskNotActive) {
 			break
@@ -261,7 +258,6 @@ func recoverInterrupted(ctx context.Context) error {
 	timeout := xjb_api_async_task_config.CurrentTaskLifecycleTimeout()
 	retryLimit, retryLimited := xjb_api_async_task_config.CurrentRetryLimit()
 	for _, task := range running {
-		// 查询之后才判断在途：登记先于认领提交，查到 running 的在途任务此刻要么仍在途，要么已写完终态。
 		if isInFlight(task.TaskID) {
 			continue
 		}

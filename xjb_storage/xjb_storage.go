@@ -249,7 +249,7 @@ func openSqlite(engine xjb_orm_sqlite.XJBORMSqliteConfig) (*gorm.DB, func() erro
 	}
 	var key interface{} = engine
 	if inMemory {
-		key = new(int) // 每次都不同，不与其他实例共用
+		key = new(int)
 	}
 	return openDatabase(key, func() (*gorm.DB, func() error, error) {
 		sqlite, err := xjb_orm_sqlite.New(engine)

@@ -161,7 +161,7 @@ func TestXJBSSHClientRunDualAddress(t *testing.T) {
 	cases := []struct {
 		name    string
 		infos   []*CLIConnectInfo
-		replies []string // 空串表示该地址应失败
+		replies []string
 		wants   []string
 	}{
 		{"all ok", []*CLIConnectInfo{first, second}, []string{"first", "second"}, []string{"", ""}},

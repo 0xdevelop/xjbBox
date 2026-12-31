@@ -24,7 +24,6 @@ func asyncOptions(db *gorm.DB, port int, methods ...XJBAPIMethod) XJBAPIOptions 
 			JWTSigningSecret: "sdk-test-jwt-signing-secret-value", Issuer: "sdk-test", Audience: "sdk-test-client",
 			AccessTokenTTLSeconds: 60, RefreshTokenTTLSeconds: 120,
 		}},
-		// 轮询间隔远大于测试时长：能完成就说明靠的是受理后的即时唤醒。
 		AsyncTask: &XJBAPIAsyncTaskConfig{PolicyDuration: "1h"},
 		DB:        db,
 		Methods:   methods,
@@ -123,7 +122,6 @@ func TestAsyncTaskRunsToEachOutcome(t *testing.T) {
 			return nil, fmt.Errorf("missing task identity: %v %v", caller, err)
 		}
 		ownerID.Store(caller.UserID)
-		// 紧挨着的多次上报不能互相误判。
 		for _, report := range []func() error{
 			func() error { return task.UpdateProgress(ctx, 50, "half") },
 			func() error { return task.BeginStep(ctx, "render", "rendering") },
@@ -169,7 +167,6 @@ func TestAsyncTaskRunsToEachOutcome(t *testing.T) {
 		t.Fatalf("task owner = %v, caller = %v", ownerID.Load(), user["user_id"])
 	}
 
-	// 别人的任务查不到，也不能取消。
 	for _, method := range []string{"task.get", "task.cancel"} {
 		if content, ok := call(t, port, bob, method, map[string]interface{}{"task_id": taskID}); ok {
 			t.Fatalf("%s exposed another user's task: %v", method, content)
@@ -205,7 +202,6 @@ func TestAsyncTaskBacklogRunsOnceAndConcurrently(t *testing.T) {
 			overlapOnce.Do(func() { close(overlapped) })
 		}
 		mutex.Unlock()
-		// 等到真有两个任务同时在跑才放行，不靠耗时碰运气：逐个执行的话这里会等满时限，最后 peak 仍是 1。
 		select {
 		case <-overlapped:
 		case <-time.After(5 * time.Second):

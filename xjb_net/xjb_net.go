@@ -13,7 +13,6 @@ import (
 
 // XJBGetLocalIPV4WithCurrentActive 获取当前活动网卡的IPV4地址
 func XJBGetLocalIPV4WithCurrentActive() string {
-	// 尝试连接到公共地址但不发送数据
 	conn, err := net.Dial("udp", "1.1.1.1:80")
 	if err != nil {
 		return ""

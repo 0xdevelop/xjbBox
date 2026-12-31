@@ -52,7 +52,7 @@ func readNotes(t *testing.T, storage *XJBStorage) string {
 // 初始化时传入的类型决定用哪个库，其他只配置未启用的不会去连接。
 func TestDBTypeSelectsTheDatabase(t *testing.T) {
 	cfg := XJBStorageConfig{
-		Primary: XJBStorageDBTypeMysql, // 传入的类型优先于配置
+		Primary: XJBStorageDBTypeMysql,
 		Sqlite:  sqliteConfig(filepath.Join(t.TempDir(), "nested", "dir", "app.db")),
 		Mysql: &XJBStorageConfigMysql{DBAddress: "127.0.0.1", XJBORMMysqlConfig: xjb_orm_mysql.XJBORMMysqlConfig{
 			DBName: "app", DBUser: "app", DBPort: 1,
@@ -74,7 +74,6 @@ func TestDBTypeSelectsTheDatabase(t *testing.T) {
 		t.Fatal("mysql handle returned although it was not enabled")
 	}
 
-	// 只换传入的枚举就切到 MySQL：这里端口不可用，必须明确报错，不能悄悄退回 SQLite。
 	if _, err = New(XJBStorageDBTypeMysql, cfg); err == nil || !strings.Contains(err.Error(), "open mysql") {
 		t.Fatalf("switching to an unreachable mysql returned %v", err)
 	}

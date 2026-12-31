@@ -142,7 +142,6 @@ func sendVerificationCodeEmail(ctx context.Context, email string) (map[string]in
 		xjb_api_auth_common.LogInternalFailure("load verification config")
 		return nil, xjb_api_error_code.ErrVerifyCodeDeliveryFailed
 	}
-	// Every actual generation is INFO-logged by prepareVerificationCode, before storage/mail can fail.
 	verificationCode, code, deliveryID, err := prepareVerificationCode(ctx, email)
 	if err != nil {
 		xjb_api_auth_common.LogInternalFailure("prepare verification code")
@@ -155,7 +154,6 @@ func sendVerificationCodeEmail(ctx context.Context, email string) (map[string]in
 			copyConfig := *xjb_api_auth_config.CurrentCfgAuth.Email
 			emailConfig = &copyConfig
 		}
-		// Selected email dependencies are validated at this final boundary, after real generation/logging.
 		if err = deliverVerificationEmail(ctx, emailConfig, email, code, verificationConfig.CodeTTLSeconds); err != nil {
 			updateContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
@@ -170,12 +168,10 @@ func sendVerificationCodeEmail(ctx context.Context, email string) (map[string]in
 				xjb_log.LogWarnf("auth verification pending-code cleanup failed delivery_id=%s; code remains unactivated", deliveryID)
 			}
 
-			// Provider errors may contain addresses, codes or request bodies. Never log those values.
 			xjb_log.LogWarnf("auth verification email delivery failed delivery_id=%s; code not activated", deliveryID)
 			return nil, xjb_api_error_code.ErrVerifyCodeDeliveryFailed
 		}
 	}
-	// NULL sent_at gates verification/registration until the selected workflow has completed.
 	updateContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	db, err := xjb_api_database.GormDB(updateContext)
@@ -320,8 +316,6 @@ func prepareVerificationCode(ctx context.Context, recipient string) (*xjb_api_au
 			if err != nil {
 				return err
 			}
-			// Every generated code in all run modes is logged, even if storage/mail later fails.
-			// No recipient/user identity; an INFO entry does not imply validity or mail success.
 			verificationCodeInfof("auth verification delivery_id=%s code=%s expires_at=%s validity=pending", deliveryID, code,
 				now.Add(time.Duration(verificationConfig.CodeTTLSeconds)*time.Second).Format(time.RFC3339))
 			verificationCode.CodeHash = xjb_api_auth_common.VerificationCodeHash(

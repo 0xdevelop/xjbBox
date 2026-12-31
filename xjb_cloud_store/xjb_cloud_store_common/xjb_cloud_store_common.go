@@ -34,11 +34,7 @@ var (
 	ErrXJBCloudStoreObjectNotFound          = errors.New("xjb_cloud_store: object not found")
 )
 
-// XJBCloudStoreConfig 云存储连接配置。
-//
-// 连接信息（Endpoint / AccessKeyID / AccessKeySecret / Bucket）全部必填、显式传入；
-// 零值由构造函数立即拒绝，绝不兜底成默认 endpoint / region / bucket —— 那是某个业务的
-// 假设，不是公用层应承诺的契约。Region 仅 S3 签名需要，由 S3 实现自行校验。
+// XJBCloudStoreConfig 是云存储连接配置。Endpoint、AccessKeyID、AccessKeySecret、Bucket 必填，Region 只有 S3 需要。
 type XJBCloudStoreConfig struct {
 	Provider        XJBCloudStoreProvider // 后端类型
 	Endpoint        string                // 服务端点：S3 可为自定义端点(MinIO/S3兼容)，OSS 为地域端点
@@ -80,11 +76,8 @@ type XJBCloudStorePutOptions struct {
 	ContentType string // 内容类型；空则交由后端按默认处理
 }
 
-// XJBCloudStore 可移植对象存储接口。
-//
-// 所有方法接受 context.Context 以支持超时与取消。该接口只承诺两端语义一致、
-// 字节级可移植的操作；provider 专属能力（多段上传、生命周期、ACL 等）不进本接口，
-// 需要时走具体实现的扩展方法，避免把单端特性渗进公共契约。
+// XJBCloudStore 是各云存储通用的对象操作，可并发使用，用 ctx 控制超时和取消。
+// 某个云特有的能力使用具体实现上的方法。
 type XJBCloudStore interface {
 	// Provider 返回当前后端类型
 	Provider() XJBCloudStoreProvider

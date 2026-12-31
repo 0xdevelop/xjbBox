@@ -74,7 +74,7 @@ func openDatabase(key interface{}, open func() (*gorm.DB, func() error, error)) 
 }
 
 func newHandle(base *gorm.DB) (*gorm.DB, error) {
-	connPool := base.ConnPool // SQLite 的写队列也在里面，各实例因此排在同一条队里
+	connPool := base.ConnPool
 	var dialector gorm.Dialector
 	switch opened := base.Dialector.(type) {
 	case *mysql.Dialector:
@@ -91,8 +91,7 @@ func newHandle(base *gorm.DB) (*gorm.DB, error) {
 		return nil, fmt.Errorf("unsupported database driver %s", base.Dialector.Name())
 	}
 	return gorm.Open(dialector, &gorm.Config{
-		Logger: base.Logger,
-		// 各数据库统一用 UTC 写自动时间列，换库后时间含义不变。
+		Logger:  base.Logger,
 		NowFunc: func() time.Time { return time.Now().UTC() },
 	})
 }
@@ -104,16 +103,12 @@ func sqliteInMemory(dsn string) bool {
 	return path == "" || path == ":memory:" || strings.Contains(query, "mode=memory")
 }
 
-// sqliteDSN 补上适合并发读写的缺省参数，DSN 里已经写了的保持原样：
-//   - WAL：读写互不阻塞，提交也快得多（Windows 上实测约 5 倍）。运行时库文件旁会有 -wal 和 -shm 文件
-//   - synchronous=FULL：每次提交都落盘，断电不丢已提交的数据
-//   - txlock=immediate：事务一开始就拿写锁。进程内的先后由写队列决定，这里防的是其他进程同时写；
-//     缺省的事务先读后写时，遇到其他写入会立刻报 database is locked，不会等待
+// sqliteDSN 给 DSN 补上 WAL、每次提交落盘和立即加锁三个参数，已经写明的保持原样，只读库不改。
 func sqliteDSN(dsn string) string {
 	_, query, hasQuery := strings.Cut(dsn, "?")
 	params, err := url.ParseQuery(query)
 	if err != nil || params.Get("mode") == "ro" || params.Has("immutable") {
-		return dsn // 写错的参数由 driver 报错；只读库不能改日志模式
+		return dsn
 	}
 	separator := "?"
 	if hasQuery {

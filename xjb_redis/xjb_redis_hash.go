@@ -73,19 +73,16 @@ func (gtr *XJBRedis) HKeys(key string) ([]string, error) {
 func (gtr *XJBRedis) ScanSameLevelKeys(key string) ([]string, error) {
 	aKey := fmt.Sprintf("%s:%s", gtr.prefix, key)
 
-	// 分割 key，并使用最后一个部分的通配符进行模式匹配
 	parts := strings.Split(aKey, ":")
 	if len(parts) == 0 {
 		return nil, fmt.Errorf("invalid key format")
 	}
-	// 替换最后一个部分为通配符
 	parts[len(parts)-1] = "*"
 	pattern := strings.Join(parts, ":")
 	var cursor uint64
 	seen := make(map[string]struct{})
 	var keys []string
 
-	// 循环使用 SCAN 命令查找所有匹配的键
 	for {
 		scanKeys, newCursor, err := gtr.redisClient.Scan(ctx, cursor, pattern, 0).Result()
 		if err != nil {

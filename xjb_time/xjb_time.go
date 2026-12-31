@@ -23,7 +23,7 @@ func XJBToolsTimeStringCovertToUTCTime(timeString string) time.Time {
 
 // XJBToolsTimestampCovertToBeijing	通过时间戳获取北京时间支持10位、13位时间戳
 func XJBToolsTimestampCovertToBeijing(timestamp float64) time.Time {
-	beijingLoc, _ := time.LoadLocation("Asia/Shanghai") //上海
+	beijingLoc, _ := time.LoadLocation("Asia/Shanghai")
 
 	timestampLength := len(fmt.Sprintf("%.0f", timestamp))
 	var utcTime time.Time
@@ -34,10 +34,8 @@ func XJBToolsTimestampCovertToBeijing(timestamp float64) time.Time {
 	case 13:
 		utcTime = time.UnixMilli(int64(timestamp)).UTC()
 	case 16:
-		// 微秒级时间戳
 		utcTime = time.Unix(0, int64(timestamp)*int64(time.Microsecond)).UTC()
 	case 19:
-		// 纳秒级时间戳
 		utcTime = time.Unix(0, int64(timestamp)).UTC()
 	}
 
@@ -56,10 +54,8 @@ func XJBToolsTimestampCovertToUTC(timestamp float64) time.Time {
 	case 13:
 		utcTime = time.UnixMilli(int64(timestamp)).UTC()
 	case 16:
-		// 微秒级时间戳
 		utcTime = time.Unix(0, int64(timestamp)*int64(time.Microsecond)).UTC()
 	case 19:
-		// 纳秒级时间戳
 		utcTime = time.Unix(0, int64(timestamp)).UTC()
 	}
 
@@ -68,14 +64,14 @@ func XJBToolsTimestampCovertToUTC(timestamp float64) time.Time {
 
 // XJBToolsTimesGetBeijingTime	普通时间 转 北京时间
 func XJBToolsTimesGetBeijingTime() time.Time {
-	beijingLoc, _ := time.LoadLocation("Asia/Shanghai") //上海
+	beijingLoc, _ := time.LoadLocation("Asia/Shanghai")
 	beijingTIme := time.Now().In(beijingLoc)
 	return beijingTIme
 }
 
 // XJBToolsTimeUTCCovertToBeijing	UTC时间 转 北京时间
 func XJBToolsTimeUTCCovertToBeijing(inTime time.Time) time.Time {
-	beijingLoc, _ := time.LoadLocation("Asia/Shanghai") //上海
+	beijingLoc, _ := time.LoadLocation("Asia/Shanghai")
 	beijingTIme := inTime.In(beijingLoc)
 	return beijingTIme
 }
@@ -107,7 +103,7 @@ func XJBDateEqualYearMoonDayHours(date1, date2 time.Time) bool {
 // XJBGetTodayCustomHoursAndMinuteWithBeijing 获取北京时间今天指定的小时、分钟
 func XJBGetTodayCustomHoursAndMinuteWithBeijing(aHours int, aMinute int) time.Time {
 	aNow := time.Now()
-	beijingLoc, _ := time.LoadLocation("Asia/Shanghai") //上海
+	beijingLoc, _ := time.LoadLocation("Asia/Shanghai")
 
 	return time.Date(aNow.Year(), aNow.Month(), aNow.Day(), aHours, aMinute, 0, 0, beijingLoc)
 }

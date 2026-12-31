@@ -7,24 +7,22 @@ import (
 )
 
 func (aLog *XJBLog) startLogMaintenance(firstRunFunc func(done chan struct{})) {
-	done := make(chan struct{}) // 创建无缓冲通道用于同步
+	done := make(chan struct{})
 
 	go func() {
-		firstRunDone := false                 // 用于跟踪首次循环是否完成
-		ticker := time.NewTicker(time.Minute) // 每分钟检查一次
+		firstRunDone := false
+		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
 
 		for {
-			if !firstRunDone { // 如果还没有执行第一次
-				// 首次执行传入的检查和清理函数
+			if !firstRunDone {
 				aLog.checkAndUpdateLogDir()
 				aLog.cleanOldLogs()
-				firstRunDone = true // 标记第一次运行已完成
-				firstRunFunc(done)  // 调用 firstRunFunc，并在其内部关闭通道
+				firstRunDone = true
+				firstRunFunc(done)
 			} else {
 				select {
 				case <-ticker.C:
-					// 定时任务：每分钟检查一次
 					aLog.checkAndUpdateLogDir()
 					aLog.cleanOldLogs()
 				}
@@ -32,14 +30,10 @@ func (aLog *XJBLog) startLogMaintenance(firstRunFunc func(done chan struct{})) {
 		}
 	}()
 
-	<-done // 等待通道关闭，表示首次执行已完成
+	<-done
 }
 
-// checkAndUpdateLogDir 日切维护:UTC 日期变了就重建 rotate 句柄并切换日期目录
-// (触发条件与原设计一致:目录日期变化,每日一次)。重建失败 stderr 报因,
-// 旧句柄(若在)继续写,不中断运行中的服务,下次日切再试。
-// 修复前此处直接 SetOutput(rLog):日切后丢 keepStdout 双输出与 stripANSI,
-// rLog 为 nil 时(目录不可写)后续写日志直接 SIGSEGV,且旧句柄从不关闭(每日泄漏一个 fd)。
+// checkAndUpdateLogDir 在 UTC 日期变化时切换日志目录。切换失败时继续写原文件，下次再试。
 func (aLog *XJBLog) checkAndUpdateLogDir() {
 	aLog.Lock()
 	defer aLog.Unlock()
@@ -81,7 +75,6 @@ func (aLog *XJBLog) cleanOldLogs() {
 		return
 	}
 
-	// UTC 与目录命名同钟(修复:原 time.Now() 本地时间对比 UTC-naive 目录日期,清理期限偏差 ±时区)
 	now := time.Now().UTC()
 	maxAge := time.Duration(instanceConfig().logMaxSaveDays) * 24 * time.Hour
 
@@ -92,19 +85,15 @@ func (aLog *XJBLog) cleanOldLogs() {
 
 		dirPath := fmt.Sprintf("%s/%s", aLog.logDir, dir.Name())
 
-		// 跳过当前目标目录与在用句柄的归属目录(日切重建失败时二者可能不同)
 		if dirPath == aLog.logDirWithDate || dirPath == aLog.rotateHandleDir {
 			continue
 		}
 
-		// 假设目录名格式为 YYYY-MM-DD
 		dirDate, err := time.Parse("2006-01-02", dir.Name())
 		if err != nil {
-			// 如果解析失败，跳过此目录
 			continue
 		}
 
-		// 判断目录是否超出保存期限
 		if now.Sub(dirDate) > maxAge {
 			err := os.RemoveAll(dirPath)
 			if err != nil {

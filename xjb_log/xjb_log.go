@@ -30,7 +30,6 @@ func (w *stripANSIWriter) Write(p []byte) (int, error) {
 }
 
 // logSegmentRe 拆分 format 中的占位符 / 中括号 / 普通片段,logF 上色用;
-// 包级编译一次(修复:原先每条日志都 MustCompile 一次)。
 var logSegmentRe = regexp.MustCompile(`(%[vTsdfqTbcdoxXUeEgGp]+)|(\[|\])|([^%\[\]]+)`)
 
 var (
@@ -139,16 +138,13 @@ func (aLog *XJBLog) logF(style XJBLogStyle, format string, args ...interface{}) 
 	defer aLog.Unlock()
 
 	colorFormat := format
-	// stdout 在场(只 stdout 或 stdout+file 双输出)就上色;只 file 时不上色保文件干净。
-	// Both 模式 stdout 拿带 ANSI 的 string;file sink 在 SetOutput 时已 wrap stripANSIWriter,落盘前 strip 掉。
 	if aLog.saveFileEnabled == false || aLog.keepStdout {
-		// 对每个占位符、非占位符片段和'['、']'进行迭代，为它们添加相应的颜色
 		colorFormat = logSegmentRe.ReplaceAllStringFunc(format, func(s string) string {
 			switch {
 			case strings.HasPrefix(s, "%"):
 				return fmt.Sprintf("%s%s%s", xjb_color.ANSIColorForegroundBrightYellow, s, xjb_color.ANSIColorReset)
 			case s == "[" || s == "]":
-				return s // 保持 `[` 和 `]` 的原始颜色
+				return s
 			default:
 				if style == XJBLogStyleError {
 					return fmt.Sprintf("%s%s%s", xjb_color.ANSIColorForegroundBrightRed, s, xjb_color.ANSIColorReset)
@@ -232,12 +228,11 @@ func determineRotationTime(logSaveType XJBLogSaveType) time.Duration {
 	case XJBLogSaveTypeDays:
 		return time.Hour * 24
 	default:
-		return time.Hour * 24 // 默认按天轮转
+		return time.Hour * 24
 	}
 }
 
 func newLogSaveHandler(gtLog *XJBLog) (rotateLogger *rotatelogs.RotateLogs) {
-	// 确保日志目录存在
 	err := os.MkdirAll(gtLog.logDir, 0755)
 	if err != nil {
 		fmt.Printf("%s", err)
@@ -246,39 +241,21 @@ func newLogSaveHandler(gtLog *XJBLog) (rotateLogger *rotatelogs.RotateLogs) {
 	logFilePath := fmt.Sprintf("%s/run", gtLog.logDirWithDate)
 	linkLogFilePath := fmt.Sprintf("%s/run.log", gtLog.logDir)
 
-	/* 日志轮转相关函数
-	   `WithLinkName` 为最新的日志建立软连接
-	   `WithRotationTime` 设置日志分割的时间，隔多久分割一次
-	   WithMaxAge 和 WithRotationCount二者只能设置一个
-	    `WithMaxAge` 设置文件清理前的最长保存时间
-	    `WithRotationCount` 设置文件清理前最多保存的个数
-	*/
 	writer, err := rotatelogs.New(
 		logFilePath+".%Y-%m-%d_%H.log",
-		// 文件名与日期目录同用 UTC。rotatelogs 默认 Local 时钟,与 UTC 命名的日期目录裂脑:
-		// UTC+8 机器每天本地 00:00-08:00,新一天(本地)的文件落在旧 UTC 日期目录里
 		rotatelogs.WithClock(rotatelogs.UTC),
 		rotatelogs.WithLinkName(linkLogFilePath),
 		rotatelogs.WithMaxAge(time.Duration(instanceConfig().logMaxSaveDays)*24*time.Hour),
 		rotatelogs.WithRotationTime(determineRotationTime(instanceConfig().logSaveType)),
 	)
 	if err != nil {
-		// 处理错误
 		fmt.Println("Error setting up log writer:", err)
 		return nil
 	}
 	return writer
 }
 
-// wireOutput 把当前可用输出接到 logger(只接线,不创建句柄):
-//
-//	saveFileEnabled=false 或 rotateHandle=nil → 只 stdout
-//	rotateHandle 在,keepStdout=false          → 只 file
-//	rotateHandle 在,keepStdout=true           → stdout + file(file 端 strip ANSI)
-//
-// 句柄的创建见 NewXJBLog,日切重建见 checkAndUpdateLogDir。
-// 修复前 nil 句柄被直接包进 MultiWriter,后台维护 goroutine 首次写日志即 SIGSEGV。
-// 并发约束:仅允许 NewXJBLog(goroutine 启动前)或持有 aLog 锁的调用方使用。
+// wireOutput 按当前设置把日志输出到终端、文件或两者。调用方须持有 aLog 的锁，或在维护协程启动前调用。
 func (aLog *XJBLog) wireOutput() {
 	switch {
 	case aLog.saveFileEnabled && aLog.rotateHandle != nil && aLog.keepStdout:
@@ -303,7 +280,6 @@ func NewXJBLog(modelName string) *XJBLog {
 		lastCheckTime:  currentTime,
 	}
 
-	// 初始化日志设置（代码简化，具体初始化逻辑可以根据需要调整）
 	gtLog.logger.SetFormatter(&logrus.TextFormatter{
 		ForceColors:     true,
 		FullTimestamp:   true,
@@ -312,7 +288,6 @@ func NewXJBLog(modelName string) *XJBLog {
 
 	gtLog.logger.SetLevel(logrus.TraceLevel)
 
-	// 根据LogLevel设置logrus的日志级别
 	switch instanceConfig().logLeve {
 	case XJBLogStyleFatal:
 		gtLog.logger.SetLevel(logrus.FatalLevel)
@@ -333,9 +308,6 @@ func NewXJBLog(modelName string) *XJBLog {
 	gtLog.saveFileEnabled = instanceConfig().enableSaveLogFile
 	gtLog.keepStdout = instanceConfig().keepStdout
 
-	// file sink 启动装配。建失败不 fatal 不崩溃:stderr 报因,接现有可用通道继续跑。
-	// 句柄重建只随日切发生(见 checkAndUpdateLogDir);运行中写失败的探测与恢复
-	// 本库不承诺——不宣称没有覆盖的能力。
 	if gtLog.saveFileEnabled {
 		if rLog := newLogSaveHandler(gtLog); rLog != nil {
 			gtLog.rotateHandle = rLog
@@ -346,11 +318,8 @@ func NewXJBLog(modelName string) *XJBLog {
 	}
 	gtLog.wireOutput()
 
-	// 启动日志维护 Goroutine，首次执行完成后继续初始化操作
 	gtLog.startLogMaintenance(func(done chan struct{}) {
-		// 在这里执行首次操作，比如检查日志目录和初始化逻辑
 		gtLog.LogInfof("[%s] log policy started\n", gtLog.modelName)
-		// 通知首次任务完成
 		close(done)
 	})
 

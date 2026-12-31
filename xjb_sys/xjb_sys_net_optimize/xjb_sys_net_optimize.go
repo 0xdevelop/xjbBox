@@ -121,7 +121,6 @@ func autoExecute() {
 
 	newConfig := calculateConfig(cpuCount, memorySize)
 
-	// 打印当前配置
 	config := Config{
 		Current: make(map[string]string),
 		New:     make(map[string]string),
@@ -138,7 +137,6 @@ func autoExecute() {
 	fmt.Println("Current and new configurations:")
 	fmt.Println(string(jsonConfig))
 
-	// 应用新配置
 	err = applyConfig("/etc/security/limits.conf", " ", newConfig)
 	if err != nil {
 		log.Fatal(err)
@@ -149,7 +147,6 @@ func autoExecute() {
 		log.Fatal(err)
 	}
 
-	// 重新加载 sysctl 配置
 	_, err = exec.Command("sysctl", "-p").Output()
 	if err != nil {
 		log.Fatal(err)

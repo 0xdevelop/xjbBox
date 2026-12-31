@@ -50,8 +50,6 @@ func finish(value interface{}, resultErr error, encryptionKey string) (*XJBAPICa
 		return nil, err
 	}
 
-	// resultType is wire-only in the MCP SDK, so initialize it through the
-	// public JSON representation before all protocol adapters serialize it.
 	result := &mcp.CallToolResult{}
 	if err = json.Unmarshal([]byte(`{"content":[],"resultType":"complete"}`), result); err != nil {
 		return nil, err

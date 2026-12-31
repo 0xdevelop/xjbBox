@@ -106,7 +106,6 @@ func SimpleAddressOfDual() {
 		if err != nil {
 			fmt.Printf("\nresult Error = %s", err)
 		}
-		// 部分失败时，其余地址的结果仍可用
 		for i, result := range results {
 			if result == nil {
 				continue

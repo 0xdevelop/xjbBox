@@ -420,7 +420,6 @@ func TestIsolatedHTTPVerificationWorkflows(t *testing.T) {
 			if err := xjb_api_method.Register(append(APIMethods(), xjb_api_auth_register.APIMethods()...)...); err != nil {
 				t.Fatal(err)
 			}
-			// Explicitly synchronize captured test evidence across the HTTP server/client goroutines.
 			var state sync.Mutex
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				state.Lock()

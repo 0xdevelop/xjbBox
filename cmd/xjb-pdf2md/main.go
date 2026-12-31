@@ -123,9 +123,6 @@ func loadConfig(path string) (xjb_pdf.MarkdownOptions, xjb_pdf.MarkdownReportOpt
 
 	reportOpts := xjb_pdf.MarkdownReportOptions{}
 	if cfg.SectionHeadingPattern != "" {
-		// Reuse the same regex but anchored after the "## " prefix the
-		// converter emits, so the report counts the headings the converter
-		// just produced.
 		re, err := regexp.Compile(`^## ` + trimAnchor(cfg.SectionHeadingPattern))
 		if err != nil {
 			return xjb_pdf.MarkdownOptions{}, xjb_pdf.MarkdownReportOptions{}, fmt.Errorf("report section heading regex: %w", err)

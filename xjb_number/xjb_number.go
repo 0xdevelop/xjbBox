@@ -17,15 +17,12 @@ func XJBToolsNumberFloat64ToInt64(num float64, retain int) int64 {
 
 // XJBFloat64GetLengthSegmentLength 获取`float64`总位数、小数点前位数和小数点后位数
 func XJBFloat64GetLengthSegmentLength(f float64) (total, before, after int) {
-	// 将 float64 转换为字符串
 	str := strconv.FormatFloat(f, 'f', -1, 64)
 
-	// 如果小数点前有负号，总位数加 1
 	if strings.HasPrefix(str, "-") {
 		total++
 		before++
 	}
-	// 计算总位数、小数点前位数和小数点后位数
 	for i, s := range str {
 		if s == '.' {
 			after = len(str) - i - 1
@@ -104,7 +101,6 @@ func XJBFloat64Div(a, b float64) float64 {
 // bigFloat 传入的big.float 指针
 // Return [float64] 返回float64
 func XJBBigFLoat2Float64(bigFloat *big.Float) float64 {
-	// 将big.Float类型转换为float64类型
 	float64Val, _ := bigFloat.Float64()
 	return float64Val
 }

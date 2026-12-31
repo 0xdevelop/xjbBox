@@ -169,7 +169,6 @@ func TaskGet(ctx context.Context, params map[string]interface{}) (interface{}, e
 	}
 	task := &xjb_api_async_task_model.XJBAPIAsyncTask{}
 	var steps []map[string]interface{}
-	// 任务行和步进在同一个只读快照里取，避免状态与步进对不上。
 	err = db.Transaction(func(tx *gorm.DB) error {
 		if findErr := tx.Where("task_id = ? AND user_id = ?", taskID, ownerID).Take(task).Error; findErr != nil {
 			return findErr

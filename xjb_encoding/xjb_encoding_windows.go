@@ -65,7 +65,6 @@ func getEncodingByCodePage(codePage string) encoding.Encoding {
 	case "950":
 		return traditionalchinese.Big5
 
-	// 添加其他对应的编码...
 	default:
 		return nil
 	}

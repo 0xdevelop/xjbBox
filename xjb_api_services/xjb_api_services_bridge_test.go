@@ -68,7 +68,6 @@ func TestBridgeIdentityWorksThroughTheEntryPackage(t *testing.T) {
 	options.Auth = &XJBAPIAuthConfig{AuthType: AuthTypeBridge, Bridge: &XJBAPIAuthConfigBridge{PublicKeyPath: keyPath, RevocationStore: NewMemoryRevocationStore()}}
 	startAsync(t, options)
 
-	// 用户和令牌归外部 IdP，本地不建账户表，也不开放本地注册登录。
 	assertTables(t, db, "async_task_steps", "async_tasks")
 	if content, ok := call(t, port, "", "auth.register", nil); ok || content["error_code"] != 10001.0 {
 		t.Fatalf("local account method is exposed in bridge mode: %v", content)

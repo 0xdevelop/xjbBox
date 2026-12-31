@@ -182,7 +182,6 @@ func AuthLogout(ctx context.Context, params map[string]interface{}) (interface{}
 		return nil, err
 	}
 	if identity.session == nil {
-		// API key 没有 session 可撤销；吊销 key 走 auth.api_key.revoke。
 		return nil, xjb_api_error_code.ErrPermissionDenied
 	}
 	user := identity.user
@@ -538,15 +537,10 @@ func identityFromContext(ctx context.Context) (*authenticatedIdentity, error) {
 	return identity, nil
 }
 
-// AuthenticateRequest 是 APIExecuter 统一准入门禁入口：按 auth_cfg.auth_type 分发。
-// jwt 按前缀把凭证交给各自的校验（key_ 走 API key，其余走自签 JWT），通过后才共路加载用户。
-// bridge 只验外部 IdP 令牌，不接受 key_，身份是 claims。
-// 非 Public 方法在门禁启用时 Execute 前必经此函数；失败统一返回业务错误，不区分 token 缺失与无效。
-// 验证通过后 jwt_token 由 APIExecuter 从 arguments 移除，业务层零感知。
+// AuthenticateRequest 校验请求凭证，返回带有调用方身份的 context。凭证缺失和无效都返回 ErrPermissionDenied。
 func AuthenticateRequest(ctx context.Context, abilityParams interface{}) (context.Context, error) {
 	authType, err := xjb_api_auth_config.CurrentAuthType()
 	if err != nil {
-		// 非法 auth_type 按 fail-closed 拒绝全部受保护方法；具体原因已由配置层 warn 日志定位。
 		return ctx, xjb_api_error_code.ErrPermissionDenied
 	}
 	switch authType {
@@ -558,12 +552,6 @@ func AuthenticateRequest(ctx context.Context, abilityParams interface{}) (contex
 		return ctx, xjb_api_error_code.ErrPermissionDenied
 	}
 }
-
-// ── bridge 形态（auth_type=bridge）────────────────────────────────────────────
-//
-// 令牌由外部 IdP 签发，本服务用 IdP 公钥本地验签 + 查本地吊销状态；
-// 无 session 库表、无 DB 用户行——身份即验签出的 claims。
-// 不接受本地 api_key，也没有外部系统的 api key 在本地当凭证的入口。
 
 var currentBridgeVerifier *xjb_api_auth_bridge.XJBAPIAuthBridgeTokenVerifier
 

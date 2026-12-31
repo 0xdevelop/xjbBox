@@ -60,7 +60,6 @@ func TestAPIServicesAndBusinessUseSeparateStorages(t *testing.T) {
 	assertTables(t, staffDB, "users")
 	assertTables(t, apiDB, "async_task_steps", "async_tasks", "auth_api_keys", "auth_sessions", "auth_verify_codes", "users")
 
-	// 停掉 API 服务不能连带关掉业务自己的库。
 	StopAPIServices()
 	var badges []string
 	if err := staffDB.Model(&domainUser{}).Pluck("badge", &badges).Error; err != nil || len(badges) != 1 || badges[0] != "A-1" {

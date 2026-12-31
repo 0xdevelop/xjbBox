@@ -43,7 +43,7 @@ release_cleanup() {
     releases=$(release_retry release_read gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
         --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName')
     releases=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$releases" | sort -rV)
-    [[ $(head -1 <<< "$releases") == "$version" ]] || { echo "最新版本不是 $version，不清理" >&2; exit 1; }
+    [[ $(head -1 <<< "$releases") == "$version" ]] || { echo "最新版本不是 ${version}，不清理" >&2; exit 1; }
     while read -r old; do
         [[ -n $old ]] || continue
         gh release delete "$old" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag

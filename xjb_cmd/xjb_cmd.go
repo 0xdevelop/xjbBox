@@ -65,7 +65,6 @@ func (gcmd *gtCmd) execute(key string, command string) {
 		result, _ = xjb_encoding.ConvertToUTF8UsedLocalENV(result)
 	}
 
-	// 使用mutex保护对results map的写入
 	mutex.Lock()
 	xjb_string.DelStringEndNewlines(&result)
 	gcmd.results[key] = result

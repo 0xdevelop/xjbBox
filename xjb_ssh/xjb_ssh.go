@@ -138,7 +138,6 @@ func (c SSHController) Run(shell string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// 关闭会话
 	defer session.Close()
 	buf, err := session.CombinedOutput(shell)
 
@@ -159,13 +158,11 @@ func XJBSSHClientRun(cliInfo *CLIConnectInfo, cmds []string, endFunc func(result
 		RunCmdLock:  &sync.RWMutex{},
 		ConnectLock: &sync.RWMutex{},
 	}
-	// 建立连接对象
 	c, aerr := cli.Connect()
 	if aerr != nil {
 		endFunc(nil, aerr)
 		return
 	}
-	// 退出时关闭连接
 	defer c.Client.Close()
 
 	wg := &sync.WaitGroup{}

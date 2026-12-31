@@ -117,8 +117,6 @@ func (task *XJBAPIAsyncTaskHandle) report(ctx context.Context, write func(tx *go
 	}
 	now := time.Now().UTC()
 	return xjb_api_database.WriteTransaction(db, &xjb_api_async_task_model.XJBAPIAsyncTask{}, func(tx *gorm.DB) error {
-		// 先更新一次锁住任务行，再确认轮次。不看 RowsAffected：
-		// MySQL 在值没有变化时返回 0，同一毫秒内的两次上报会被误判为任务已结束。
 		current := func() *gorm.DB {
 			return tx.Model(&xjb_api_async_task_model.XJBAPIAsyncTask{}).
 				Where("task_id = ? AND run_status = ? AND execution_count = ?", task.TaskID, RunStatusRunning, task.ExecutionCount)

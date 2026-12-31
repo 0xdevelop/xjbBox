@@ -43,10 +43,6 @@ func EncryptionToolsTest(t *testing.T) {
 }
 
 func TestXJBFunctions(t *testing.T) {
-	//	TODO 初始化xjb及log分片
-	//SetupXJB("test_xjb", RunModeRelease, "", 3, xjb_log.XJBLogSaveHours, 60)
-	// 传 "" = 测默认日志路径这条一等用法:darwin/windows → ./logs(已 gitignore);
-	// linux 非 root(如 CI)→ /var/log/<name> 不可写 → 库内降级只 stdout,顺带实测降级路径
 	SetupXJB("test_xjb", RunModeDebug, "", 3, xjb_log.XJBLogSaveHours, 60)
 
 	xjb_log.LogDebugf("level  %s", "aleve")

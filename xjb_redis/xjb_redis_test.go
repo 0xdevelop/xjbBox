@@ -65,7 +65,6 @@ func TestTimeoutPassthrough(t *testing.T) {
 		t.Fatalf("WriteTimeout got %s, want 400ms", opts.WriteTimeout)
 	}
 
-	// 不配 = go-redis 默认,不是零值
 	_, gtrDefault := newTestRedis(t, nil, "p")
 	def := gtrDefault.redisClient.Options()
 	if def.DialTimeout != 5*time.Second || def.ReadTimeout != 5*time.Second {
@@ -79,7 +78,6 @@ func TestPoolSizeMultiplierPassthrough(t *testing.T) {
 	if got := gtr.redisClient.Options().PoolSize; got != want {
 		t.Fatalf("PoolSize got %d, want %d", got, want)
 	}
-	// 0 = go-redis 默认(不显式设置)
 	_, gtrDefault := newTestRedis(t, nil, "p")
 	if got := gtrDefault.redisClient.Options().PoolSize; got != 10*runtime.GOMAXPROCS(0) {
 		t.Fatalf("default PoolSize got %d, want %d", got, 10*runtime.GOMAXPROCS(0))
@@ -163,7 +161,6 @@ func TestReadOnlyGuard(t *testing.T) {
 	if _, err := ro.HSetNX("h", "f", []byte("v")); err == nil {
 		t.Fatal("HSetNX on read-only instance should be rejected")
 	}
-	// 读路径正常(键不存在返回 redis.Nil 属正常读语义)
 	if _, err := ro.Keys("*"); err != nil {
 		t.Fatalf("read on read-only instance should work: %v", err)
 	}
@@ -177,7 +174,6 @@ func TestSetEXTTL(t *testing.T) {
 	if ttl := mr.TTL("ttl:k"); ttl != time.Minute {
 		t.Fatalf("TTL got %v, want 1m", ttl)
 	}
-	// Set 无过期
 	if err := gtr.Set("k2", "v"); err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +196,6 @@ func TestSetNX(t *testing.T) {
 		t.Fatalf("TTL got %v, want 1m", ttl)
 	}
 
-	// 键已存在:返回 false 且不覆盖原值,不算错误
 	ok, err = gtr.SetNX("lock", "owner-2", time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +211,6 @@ func TestSetNX(t *testing.T) {
 		t.Fatalf("value got %q, want owner-1", val)
 	}
 
-	// ttl 为 0 = 持久键
 	if ok, err = gtr.SetNX("persistent", "v", 0); err != nil || !ok {
 		t.Fatalf("SetNX persistent ok=%v err=%v", ok, err)
 	}
@@ -224,7 +218,6 @@ func TestSetNX(t *testing.T) {
 		t.Fatalf("persistent key TTL got %v, want 0", ttl)
 	}
 
-	// 过期后同一把锁可以重新拿到
 	mr.FastForward(time.Minute)
 	if ok, err = gtr.SetNX("lock", "owner-2", time.Minute); err != nil || !ok {
 		t.Fatalf("SetNX after expiry ok=%v err=%v", ok, err)
@@ -242,7 +235,6 @@ func TestHSetNX(t *testing.T) {
 		t.Fatal("first HSetNX should write")
 	}
 
-	// 字段已存在:返回 false 且不覆盖,不算错误
 	ok, err = gtr.HSetNX("h", "f", []byte("v2"))
 	if err != nil {
 		t.Fatal(err)
@@ -258,7 +250,6 @@ func TestHSetNX(t *testing.T) {
 		t.Fatalf("field value got %q, want v1", val)
 	}
 
-	// 同键不同字段互不影响
 	if ok, err = gtr.HSetNX("h", "f2", []byte("v3")); err != nil || !ok {
 		t.Fatalf("HSetNX other field ok=%v err=%v", ok, err)
 	}
@@ -333,7 +324,6 @@ func TestHScanCursor(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// 按游标翻页收齐全部 field(HScan 返回 field/value 交替对)
 	fields := make(map[string]struct{})
 	var cursor uint64
 	for {

@@ -119,7 +119,6 @@ func TestInternalFailuresStayContainedOnEveryProtocol(t *testing.T) {
 		_, payload = postJSON(t, ports[1], map[string]string{"Accept": "application/json, text/event-stream"}, toolCallBody("2", name))
 		assertInternalRPCError(t, "mcp "+name, payload)
 
-		// 同一条 WebSocket 连接在内部错误后必须还能用。
 		if err = socket.Write(ctx, websocket.MessageText, []byte(toolCallBody("3", name))); err != nil {
 			t.Fatalf("websocket %s write: %v", name, err)
 		}

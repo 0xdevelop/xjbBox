@@ -29,8 +29,7 @@ var (
 	mysqlInstance *XJBORMMysql
 )
 
-// Instance 默认单例句柄。纯取句柄,不动 MysqlError——原先每次调用都在锁外把 MysqlError 置 nil,
-// 与打开路径的写构成 data race;错误状态归打开动作所有,由 OPenMysql / OpenWithConfig 写。
+// Instance 返回默认单例，使用前先调用 OPenMysql 或 OpenWithConfig 打开。
 func Instance() *XJBORMMysql {
 	mysqlOnce.Do(func() {
 		mysqlInstance = &XJBORMMysql{}
@@ -38,9 +37,7 @@ func Instance() *XJBORMMysql {
 	return mysqlInstance
 }
 
-// New 创建独立 mysql 实例:独立 gorm.DB、独立连接池,与 Instance() 默认单例互不影响。
-// 与 xjb_redis.New 的差异:gorm.Open 内部默认带 Ping,故本函数的 error 既包含参数校验失败,
-// 也包含首次连接失败——连不上即刻暴露,不留到第一条 SQL。
+// New 创建独立实例，用完调用 Close。配置有误或连接失败时返回错误。
 func New(cfg XJBORMMysqlConfig) (*XJBORMMysql, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
@@ -52,7 +49,7 @@ func New(cfg XJBORMMysqlConfig) (*XJBORMMysql, error) {
 	return &XJBORMMysql{MysqlDB: db}, nil
 }
 
-// openMysqlDB 建连 + 连接池配置,New 与 OPenMysql / OpenWithConfig 共用这一条路径
+// openMysqlDB 打开连接并设置连接池。
 func openMysqlDB(cfg *XJBORMMysqlConfig) (*gorm.DB, error) {
 	loc, err := mysqlTimeZoneLocation(cfg.DBTimeZone)
 	if err != nil {
@@ -155,8 +152,7 @@ func (aMysql *XJBORMMysql) mysqlDB() (*gorm.DB, error) {
 	return aMysql.MysqlDB, nil
 }
 
-// InsertData 数据不存在时插入。不持写锁跑 SQL:原先整段包在 mux.Lock 里,
-// 全实例插入被串成一条,连接池开多大都只有 1 并发。
+// InsertData 按 dataModel 的非零字段查询，不存在时插入，已存在时把记录读回 dataModel。可并发调用。
 func (aMysql *XJBORMMysql) InsertData(dataModel interface{}) error {
 	db, err := aMysql.mysqlDB()
 	if err != nil {
