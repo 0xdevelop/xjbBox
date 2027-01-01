@@ -1,6 +1,6 @@
-# 由 git_tag.sh 触发，也可以在 Actions 页面手动运行，说明见 docs/runner.md
-name: Release
-run-name: "Release ${{ inputs.version || '自动版本' }}"
+# 由 release.sh 触发，也可以在 Actions 页面手动运行。步骤的内容在 release.sh 开头配置
+name: Release_Build
+run-name: "Release_Build ${{ inputs.version || '自动版本' }}${{ inputs.dry_run && ' 演练' || '' }}"
 
 on:
   workflow_dispatch:
@@ -8,83 +8,83 @@ on:
       version:
         description: 版本号 vX.Y.Z，留空则自动加一
         type: string
-      sha:
-        description: 要发布的 main 提交，留空则用最新的
-        type: string
+      dry_run:
+        description: 只演练，不提交也不发布
+        type: boolean
 
 permissions:
   contents: read
-
 concurrency:
   group: release
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  Prepare:
-    if: ${{ !github.event.repository.fork && github.ref == 'refs/heads/main' }}
+  Pin:
+    if: ${{ !github.event.repository.fork || inputs.dry_run }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    permissions:
-      actions: read
-      contents: read
     outputs:
-      version: ${{ steps.prepare.outputs.version }}
-      sha: ${{ steps.prepare.outputs.sha }}
-      tested: ${{ steps.prepare.outputs.tested }}
+      sha: ${{ steps.pin.outputs.sha }}
+      version: ${{ steps.pin.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - id: prepare
-        run: bash .github/release.sh prepare
+        with: {ref: main}
+      - id: pin
+        run: ./release.sh pin
         env:
-          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-          EXPECT_SHA: ${{ inputs.sha }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-candidate
-          path: release.bundle
-          if-no-files-found: error
 
-  # main 上测试过的提交跳过这一步
-  Testing:
-    needs: Prepare
-    if: needs.Prepare.outputs.tested == 'false'
-    uses: ./.github/workflows/test.yml
-    with:
-      candidate: ${{ needs.Prepare.outputs.sha }}
+  Build:
+    needs: Pin
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: darwin, arch: universal, runner: macos-15, selfHosted: [self-hosted, macOS, ARM64]}
+          - {os: windows, arch: amd64, runner: windows-2025}
+          - {os: linux, arch: amd64, runner: ubuntu-24.04}
+          - {os: linux, arch: arm64, runner: ubuntu-24.04-arm}
+    # 单数次用官方 runner，双数次换自建 runner，由 requeue.yml 触发重跑
+    runs-on: >-
+      ${{ matrix.selfHosted && contains(fromJSON('["2","4","6","8"]'), github.run_attempt) && matrix.selfHosted || matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: {ref: "${{ needs.Pin.outputs.sha }}", persist-credentials: false}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: ${{ runner.environment == 'github-hosted' }}
+      - run: ./release.sh build
+        env:
+          VERSION: ${{ needs.Pin.outputs.version }}
 
   Release:
-    needs: [Prepare, Testing]
-    if: >-
-      !cancelled() && needs.Prepare.result == 'success' &&
-      (needs.Testing.result == 'success' || needs.Prepare.outputs.tested == 'true')
+    needs: [Pin, Build]
+    if: ${{ !inputs.dry_run && !github.event.repository.fork }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.Pin.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-candidate
-      - run: bash .github/release.sh publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.Prepare.outputs.version }}
-          CANDIDATE: ${{ needs.Prepare.outputs.sha }}
+        with: {ref: "${{ needs.Pin.outputs.sha }}", fetch-depth: 0}
+      - run: |
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+      - run: ./release.sh publish
 
   RemoveOldRelease:
-    needs: [Prepare, Release]
-    if: "!cancelled() && needs.Release.result == 'success'"
+    needs: Release
     continue-on-error: true
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
-      - run: bash .github/release.sh cleanup
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.Prepare.outputs.version }}
+      - run: ./release.sh cleanup
